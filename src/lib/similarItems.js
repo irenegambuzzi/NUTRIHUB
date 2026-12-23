@@ -2,7 +2,7 @@ import { isAmountWord, isUnitWord, singular } from './categoryGuess'
 import { nameDistance } from './categoryNames'
 import { formatStock, isDurable, stockStatus } from './inventory'
 import { isFinished, isOneTime } from './oneTime'
-import { otherNames } from './itemNames'
+import { isOwnName, otherNames } from './itemNames'
 
 // The similar-name safety net (plan 9G): before something is added in
 // SHOP, in MONEY (Add to HOME on) or in HOME, the typed name is compared
@@ -192,6 +192,51 @@ export function shopEntryFor({ item = null, name = '' }, entries, { orderedIds =
   return null
 }
 
+// What is on the SHOP list already for what is being added (plan 9R, K307):
+// `typed` the name as typed, `name` the name its card would get (the item's
+// own or another name of it), `item` its HOME item. The typed name is
+// compared with EVERY open card first: a card of that name is always the one
+// shown. Else the item's card, or one without a HOME item with a similar
+// name. → { entry, state, same } or null; `same`: the card has the typed name,
+// so there is nothing to add; otherwise it can be a line of its own.
+export function listedFor({ item = null, typed, name = typed }, entries, { orderedIds = new Set() } = {}) {
+  const open = entries.filter((g) => !g.completed)
+  const named = (word) => {
+    const key = exactKey(word)
+    const cards = key ? open.filter((g) => prepare(g.name).key === key) : []
+    for (const state of ['to-buy', 'in-cart', 'ordered']) {
+      const entry = cards.find((g) => entryState(g, orderedIds) === state)
+      if (entry) return { entry, state }
+    }
+    return null
+  }
+  const same = named(typed)
+  if (same) return { ...same, same: true }
+  const found = (item && named(name)) ?? shopEntryFor({ item, name }, open, { orderedIds }) ?? (item ? shopEntryFor({ item, name: item.name }, open, { orderedIds }) : null)
+  return found && { ...found, same: false }
+}
+
+// "Save to cart" (K309): the card "to buy" that goes into the cart instead of
+// a second one being made, or null.
+//   - a card with the typed name (unless it belongs to another HOME item);
+//   - the item's AUTOMATIC card under its own name, when another name of the
+//     item was typed: it goes in under that name (`rename`).
+// Any other card "to buy" was typed by hand under another name: it is never
+// taken over (listedFor asks). Nor when a card of the typed name is in the
+// cart or on the way already.
+export function cardToTake({ item = null, typed }, entries, { orderedIds = new Set() } = {}) {
+  const key = exactKey(typed)
+  if (!key) return null
+  const open = entries.filter((g) => !g.completed)
+  const toBuy = open.filter((g) => entryState(g, orderedIds) === 'to-buy')
+  const same = open.filter((g) => prepare(g.name).key === key)
+  const mine = same.find((g) => toBuy.includes(g) && (!item || !g.pantry_item_id || g.pantry_item_id === item.id))
+  if (mine) return { entry: mine, rename: false }
+  if (same.length || !item) return null
+  const automatic = toBuy.find((g) => g.auto_generated && g.pantry_item_id === item.id && isOwnName(item, g.name))
+  return automatic ? { entry: automatic, rename: true } : null
+}
+
 // What the screens say about stock: "2 pcs", "out of stock" or "finished
 // 1× item, it comes back" (in the item's own unit, lib/inventory.js).
 const inStock = (item) => !isFinished(item) && (Number(item.current_stock) || 0) > 0
@@ -215,11 +260,15 @@ export const addedMessage = (item) => `Added “${item.name}” · ${inStock(ite
 // "Added “Napkins”": a new name, not linked to a HOME item.
 export const addedNameMessage = (name) => `Added “${String(name ?? '').trim()}”`
 
+// After "Save to cart".
+export const inCartMessage = (name) => `“${String(name ?? '').trim()}” is in the cart`
+
 // "In HOME: 2 pcs" under a MONEY row.
 export const inHomeNote = (item) => `In HOME: ${stockWords(item)}`
 
 // "Already on your SHOP list: Dish soap — in the cart".
 export const alreadyListedText = (found) => `Already on your SHOP list: ${found.entry.name} — ${STATE_WORDS[found.state]}`
+export const SEPARATE_LINE = 'Add as a separate line'
 export const CHANGE_ON_CARD = 'Change the quantity or price on its card.'
 
 // Under the "Similar item in HOME:" buttons when more matched than shown.

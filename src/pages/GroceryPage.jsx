@@ -16,7 +16,7 @@ import { useGroceryList } from '../hooks/useGroceryList'
 import { useInventoryCategories } from '../hooks/useInventoryCategories'
 import { ACCOUNT_OPTIONS } from '../lib/payers'
 import { inventoryCategoryColor } from '../lib/categoryColors'
-import { restockReason, syncShoppingForItem } from '../lib/inventory'
+import { isDurable, restockReason, syncShoppingForItem } from '../lib/inventory'
 import { entryIsOneTime } from '../lib/oneTime'
 import { attempt } from '../lib/db'
 import { money } from '../lib/pricing'
@@ -38,6 +38,7 @@ import { expectedLabel } from '../lib/orders'
 import { budgetMapStore, expenseCategoryStore, inventoryCategoryStore, orderStore } from '../lib/stores'
 import { budgetCategoryFor } from '../lib/budgetMap'
 import { isDurableBudget, orderLock } from '../lib/durable'
+import { categoryRefusal } from '../hooks/cardActions'
 import { DURABLE_CATEGORY_IDS } from '../data/constants'
 import { localDateString, parseLocalDate } from '../lib/week'
 
@@ -72,9 +73,12 @@ export function GroceryPage() {
   const {
     items,
     addItem,
+    putCardInCart,
+    moveInCart,
     updatePricing,
     updatePayer,
     updateCategory,
+    setOneTime,
     deleteItem,
     cartItems,
     pantryItems,
@@ -260,6 +264,18 @@ export function GroceryPage() {
     setSyncing(false)
   }
 
+  // "Save to cart" on a card that was "to buy": in the cart with what was
+  // typed, which the draft of "Confirm purchase" must not write over.
+  const takeToCart = async (entry, patch) => {
+    const result = await putCardInCart(entry, patch)
+    if (!result.error) await confirmDraft.replaced(entry.id, Object.keys(patch))
+    return result
+  }
+
+  // The 1× label is never on a durable, nor on a card of an old group.
+  const takesOneTime = (item) => !isDurable(item) && !durableBudgetOf(item) && !pantryFor(item)?.is_group
+  const oneTimeOf = (item) => takesOneTime(item) && entryIsOneTime(item, pantryFor(item))
+
   // One card per SHOP entry.
   const renderItem = (item, { budget = false } = {}) => (
     <GroceryItemTile
@@ -277,7 +293,8 @@ export function GroceryPage() {
       onUpdatePricing={updatePricing}
       onUpdatePayer={updatePayer}
       onUpdateCategory={updateCategory}
-      oneTime={entryIsOneTime(item, pantryFor(item))}
+      onOneTime={takesOneTime(item) ? setOneTime : null}
+      oneTime={oneTimeOf(item)}
       highlighted={spotted(item)}
       namesReady={namesReady}
       {...orderProps(item)}
@@ -317,6 +334,10 @@ export function GroceryPage() {
         openEntries={openEntries}
         orderedIds={orderedIds}
         onAdd={addItem}
+        onTakeToCart={takeToCart}
+        onChangeCategory={updateCategory}
+        categoryRefusal={categoryRefusal}
+        namesReady={namesReady}
         onAddCategory={addCategory}
         onAddSubcategory={addSubcategory}
         onAdded={() => setAdding(false)}
@@ -519,6 +540,7 @@ export function GroceryPage() {
             search={search}
             pantryFor={pantryFor}
             otherNamesOf={otherNamesOf}
+            oneTimeOf={oneTimeOf}
             onCheck={checkOff}
             onConfirm={() => setConfirming(true)}
             spotId={spot?.id ?? null}
@@ -538,6 +560,8 @@ export function GroceryPage() {
           updatePricing={updatePricing}
           updatePayer={updatePayer}
           updateCategory={updateCategory}
+          setOneTime={setOneTime}
+          moveInCart={moveInCart}
           toggleCart={toggleCart}
           openOrderOf={flow.ready ? openOrderOf : () => null}
           onCancelOrder={(order) => askCancelOrder(order, { orders, today })}

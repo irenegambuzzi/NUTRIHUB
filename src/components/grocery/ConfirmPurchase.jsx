@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Check, Plus, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, Plus, Trash2, X } from 'lucide-react'
 import { DateField } from '../ui/DateField'
 import { Label, Select } from '../ui/Field'
 import { DecimalHint, DecimalInput } from '../ui/DecimalInput'
@@ -9,7 +9,9 @@ import { StockUnitQuestion } from '../ui/StockUnitQuestion'
 import { SharedPartsFields } from '../ui/SharedPartsFields'
 import { CategoryIcon } from '../ui/CategoryIcon'
 import { NoCategoryLabel } from '../ui/NoCategoryLabel'
-import { FixCategory } from './FixCategory'
+import { CategoryButton, FixCategory } from './FixCategory'
+import { OneTimeButton } from './OneTimeButton'
+import { CartNumber } from './CartNumber'
 import { OneTimeBadge } from '../ui/OneTimeBadge'
 import { PayerPicker, UnitOptions } from './shared'
 import { PhotoPicker, PhotoThumb } from './ReceiptPhoto'
@@ -101,7 +103,11 @@ import { SHARED, checkSplit, emptySplit, payerLabel, spreadParts } from '../../l
 // Confirm first checks the database cart (K214): cards in the cart there
 // that this screen didn't show are put on it and named above the button,
 // and nothing is confirmed until it is pressed again.
-export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf, updatePricing, updatePayer, updateCategory = null, toggleCart, onClose, openOrderOf = () => null, onCancelOrder = () => {}, splitTrips = false, durableBudgetOf = () => false, partsReady, checkParts = checkExpenseParts, unitsReady, checkUnits = checkNewItemUnits, namesReady = false, homeCategories = null, draft: sharedDraft = null }) {
+// Plan 9R: each card has its number in the cart (`moveInCart`, K310: another
+// number moves it, and the screen goes along), its category (`updateCategory`,
+// K305) and its 1× label (`setOneTime`, K306) can be changed here, and lines
+// without a price are named above the button without locking it (K316).
+export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf, updatePricing, updatePayer, updateCategory = null, setOneTime = null, moveInCart = null, toggleCart, onClose, openOrderOf = () => null, onCancelOrder = () => {}, splitTrips = false, durableBudgetOf = () => false, partsReady, checkParts = checkExpenseParts, unitsReady, checkUnits = checkNewItemUnits, namesReady = false, homeCategories = null, draft: sharedDraft = null }) {
   const { confirmPurchase } = usePurchase()
   const partsFound = useExpensePartsReady()
   const unitsFound = useNewItemUnitsReady()
@@ -373,6 +379,39 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
     const typed = takesNamesHere(line) ? [draftOf(id).name ?? line.item.name, ...draftOf(id).lines.map((l) => l.name)] : []
     return [title, subtitle, ...typed]
   }
+  // Bought without a price (K316): the normal price, before any discount, is
+  // 0 or empty. A line "?" is told apart below, and locks.
+  const unpriced = lines.filter((l) => totalOf(l.item) === 0)
+  const lineName = (l) => l.naming?.name || l.item.name || 'a line without a name'
+  const listRef = useRef(null)
+  // The card to go to once it is on the screen: { id, field } (`field`: what
+  // gets the focus there, or null).
+  const [goTo, setGoTo] = useState(null)
+  const cardOf = (id) => [...(listRef.current?.children ?? [])].find((el) => el.dataset.card === id)
+  useEffect(() => {
+    if (!goTo) return
+    const el = cardOf(goTo.id)
+    const input = goTo.field && [...(el?.querySelectorAll('input') ?? [])].find((i) => i.getAttribute('aria-label') === goTo.field)
+    ;(input || el)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+    input?.focus({ preventScroll: true })
+  }, [goTo])
+  const goToPrice = (l) => {
+    const id = l.item.cardId ?? l.item.id
+    const cardName = cards.find((g) => g.id === id)?.name
+    const number = l.item.cardId ? draftOf(id).lines.findIndex((d) => `${id}:${d.key}` === l.item.id) + 2 : 0
+    // Hidden by the search: shown from now on.
+    if (shownIds && !shownIds.has(id)) setShownIds(new Set([...shownIds, id]))
+    setGoTo({ id, field: number ? `Total for line ${number} of ${cardName}` : `Total for ${cardName}` })
+  }
+  // Its new place is shown at once; when it can't be saved it is back in the
+  // old one, and the usual message says so.
+  const moveCard = moveInCart
+    ? (id, number) => {
+        const moving = moveInCart(id, number)
+        setGoTo({ id, field: null })
+        return moving
+      }
+    : null
   const changeSearch = (text) => {
     setSearch(text)
     setShownIds(text.trim() ? new Set(screenCards.filter((line) => cardMatchesSearch(searchTextsOf(line), text)).map((line) => line.item.id)) : null)
@@ -500,10 +539,11 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
     confirmRef.current = confirm
   })
 
-  const purchaseLineFor = (line) => (
+  const purchaseLineFor = (line, number) => (
     <PurchaseLine
       key={`${line.item.id}:${clears}`}
       line={line}
+      number={<CartNumber number={number} count={cards.length} name={line.item.name} onMove={moveCard && ((to) => moveCard(line.item.id, to))} />}
       card={cards.find((item) => item.id === line.item.id)}
       typed={draftOf(line.item.id)}
       onText={(field, text) => putCard(line.item.id, field, text)}
@@ -544,6 +584,7 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
       onEdit={(patch) => edit(line.item.id, patch)}
       onPayer={(payer) => savePayer(line.item, payer)}
       onUpdateCategory={updateCategory}
+      onOneTime={setOneTime && !line.durable && !line.oldGroup ? (on) => setOneTime(line.item, on, { lineNames: draftOf(line.item.id).lines.map((l) => l.name) }) : null}
       onRemove={() => toggleCart(cartItems.find((i) => i.id === line.item.id))}
     />
   )
@@ -554,14 +595,6 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
         <div>
           <p className="text-sm font-extrabold text-[var(--color-primary)]">Confirm purchase</p>
           <p className="text-[11px] text-[var(--color-text-muted)]">Check everything — nothing is added to the pantry or expenses until you confirm.</p>
-          <p className="text-[11px] text-[var(--color-text-muted)] flex items-center gap-2 flex-wrap">
-            <span role="status">{DRAFT_STATUS[status]}</span>
-            {hasDraft && (
-              <button type="button" onClick={clearDraft} className="min-h-9 font-bold underline text-[var(--color-text-soft)]">
-                Clear draft
-              </button>
-            )}
-          </p>
         </div>
         <button type="button" onClick={onClose} aria-label="Back to the cart" className="p-2 text-[var(--color-text-muted)] hover:text-[var(--color-text)]">
           <X size={20} />
@@ -569,6 +602,18 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-4 max-w-2xl w-full mx-auto">
+        {/* Right above "Shopping day", where it is seen on every width (K317). */}
+        <div className="flex items-center gap-3 flex-wrap text-[11px]">
+          <span role="status" className={cn('inline-flex items-center gap-1.5 font-bold', status === 'saved' ? 'text-emerald-400' : 'text-amber-300')}>
+            {status === 'saved' ? <CheckCircle2 size={14} aria-hidden="true" /> : <AlertTriangle size={14} aria-hidden="true" />}
+            {DRAFT_STATUS[status]}
+          </span>
+          {hasDraft && (
+            <button type="button" onClick={clearDraft} className="min-h-9 font-bold underline text-[var(--color-text-soft)]">
+              Clear draft
+            </button>
+          )}
+        </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="trip-date">Shopping day</Label>
@@ -636,11 +681,12 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
           )}
         </div>
 
-        <section className="space-y-2">
-          {/* Hidden by the search, never unmounted (K202). */}
-          {screenCards.map((line) => (
-            <div key={line.item.id} hidden={!isShown(line)}>
-              {purchaseLineFor(line)}
+        <section ref={listRef} className="space-y-2">
+          {/* Hidden by the search, never unmounted (K202). The number counts
+              every card in the cart, hidden or not. */}
+          {screenCards.map((line, i) => (
+            <div key={line.item.id} data-card={line.item.id} hidden={!isShown(line)}>
+              {purchaseLineFor(line, i + 1)}
             </div>
           ))}
           {allLines.length === 0 && <p className="text-xs text-[var(--color-text-muted)] text-center py-6">The cart is empty.</p>}
@@ -740,6 +786,20 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
                 : `${unseen.length} items in the cart were not shown here: ${unseenNames.join(', ')}. They are shown now — check them and press Confirm again.`}
             </p>
           )}
+          {unpriced.length > 0 && (
+            <div role="group" aria-label="Items without a price" className="text-[11px] text-amber-300 max-h-28 overflow-y-auto">
+              <p className="flex items-center gap-1.5">
+                <AlertTriangle size={12} className="shrink-0" /> {unpriced.length === 1 ? '1 item has no price' : `${unpriced.length} items have no price`} — tap to go to it:
+              </p>
+              <div className="flex flex-wrap gap-x-3">
+                {unpriced.map((l) => (
+                  <button key={l.item.id} type="button" onClick={() => goToPrice(l)} className="min-h-9 max-w-full text-left font-bold underline break-words">
+                    {lineName(l)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <button
             type="button"
             onClick={confirm}
@@ -802,7 +862,9 @@ function cardNeedsAnswer({ line, twice, total, answer, later }) {
 // `names` (plan 9N, null when the card can't have name lines): the name
 // typed on this line and the card's other lines (`later`: { line, draft }),
 // with what changes them.
-function PurchaseLine({ line, card, typed, onText, onTypePrice, onSave, onPayer, twice = '', answer, total, discount, priced, onDiscount, categoryName, onAnswer, onDateValidity, onEdit, onUpdateCategory = null, onRemove, ordered = null, onCancelOrder, inTrip = true, onToggleTrip = null, onNumberValidity = () => {}, namesReady = false, names = null }) {
+// `number`: its number in the cart; `onUpdateCategory` / `onOneTime`: null
+// when they can only be read.
+function PurchaseLine({ line, number = null, card, typed, onText, onTypePrice, onSave, onPayer, twice = '', answer, total, discount, priced, onDiscount, categoryName, onAnswer, onDateValidity, onEdit, onUpdateCategory = null, onOneTime = null, onRemove, ordered = null, onCancelOrder, inTrip = true, onToggleTrip = null, onNumberValidity = () => {}, namesReady = false, names = null }) {
   const { item, pantry, add, expired, expiredStock, stockUnit } = line
   // K53: the HOME item's name, with the card's own name under it.
   const { title, subtitle } = namesReady ? cardTitle(item, line.takesNames ? pantry : null) : { title: item.name, subtitle: '' }
@@ -871,12 +933,16 @@ function PurchaseLine({ line, card, typed, onText, onTypePrice, onSave, onPayer,
   }
 
   const unitPrice = formatUnitPrice(item)
+  const oneTime = !line.durable && entryIsOneTime(item, pantry)
   const needsAnswer = cardNeedsAnswer({ line, twice, total, answer, later: names ? names.later.map((l) => l.line) : [] })
 
   if (ordered) {
     return (
       <div className="rounded-2xl border border-amber-400/60 bg-amber-500/10 p-3 space-y-2">
-        <p className="text-sm font-bold text-[var(--color-text)]">{item.name}</p>
+        <div className="flex items-center gap-2">
+          {number}
+          <p className="text-sm font-bold text-[var(--color-text)] min-w-0 break-words">{item.name}</p>
+        </div>
         <p className="text-[11px] text-amber-200 flex items-start gap-1.5">
           <AlertTriangle size={12} className="mt-0.5 shrink-0" />
           Already ordered on {parseLocalDate(ordered.order_date).toLocaleDateString('en-GB')}
@@ -903,22 +969,23 @@ function PurchaseLine({ line, card, typed, onText, onTypePrice, onSave, onPayer,
         </label>
       )}
       <div className="flex items-start gap-2">
+        {number}
         <CategoryIcon category={item.category_id} size={16} className="mt-0.5 text-[var(--color-text-muted)]" />
         <div className="flex-1 min-w-0">
           <p className="text-sm font-bold text-[var(--color-text)] flex items-center gap-1.5 min-w-0">
             <span className="truncate">{title}</span>
-            {entryIsOneTime(item, pantry) && <OneTimeBadge className="shrink-0" />}
-            {!item.category_id && !pantry && (onUpdateCategory ? (
-              <button type="button" onClick={() => setFixing((v) => !v)} aria-label={`Choose a category for ${item.name}`} aria-expanded={fixing}>
-                <NoCategoryLabel className="shrink-0" />
-              </button>
-            ) : (
-              <NoCategoryLabel className="shrink-0" />
-            ))}
+            {oneTime && !onOneTime && <OneTimeBadge className="shrink-0" />}
+            {!item.category_id && !pantry && !onUpdateCategory && <NoCategoryLabel className="shrink-0" />}
           </p>
           {subtitle && <p className="text-[10px] text-[var(--color-text-muted)] break-words">{subtitle}</p>}
+          {(onUpdateCategory || onOneTime) && (
+            <div className="flex flex-wrap items-center gap-x-3">
+              {onUpdateCategory && <CategoryButton item={item} categoryName={categoryName} open={fixing} onToggle={() => setFixing((v) => !v)} />}
+              {onOneTime && <OneTimeButton name={item.name} on={oneTime} onChange={onOneTime} />}
+            </div>
+          )}
           <p className="text-[10px] text-[var(--color-text-muted)]">
-            {[item.category_id && categoryName(item.category_id), unitPrice, line.oldGroup ? '' : pantry ? `restocks "${pantry.name}"` : line.durable ? 'expense only' : 'new in the pantry'].filter(Boolean).join(' · ')}
+            {[!onUpdateCategory && item.category_id && categoryName(item.category_id), unitPrice, line.oldGroup ? '' : pantry ? `restocks "${pantry.name}"` : line.durable ? 'expense only' : 'new in the pantry'].filter(Boolean).join(' · ')}
           </p>
         </div>
         <button type="button" onClick={onRemove} aria-label={`Take ${item.name} out of the cart`} className="p-1 text-[var(--color-icon-muted)] hover:text-rose-400">
@@ -927,7 +994,7 @@ function PurchaseLine({ line, card, typed, onText, onTypePrice, onSave, onPayer,
       </div>
 
       {!item.category_id && !pantry && !line.durable && <p className="text-[11px] text-[var(--color-text-muted)]">Is this a consumable? Durable items don't go into HOME stock.</p>}
-      {fixing && !item.category_id && <FixCategory item={item} onUpdateCategory={onUpdateCategory} onDone={() => setFixing(false)} />}
+      {fixing && <FixCategory item={item} home={pantry} onUpdateCategory={onUpdateCategory} onDone={() => setFixing(false)} />}
 
       {names && <FirstLinePrice item={item} typed={names.typed} naming={line.naming} named={named} counted={counted} fill={typed.fill} priceTyped={Boolean(typed.typed)} onFill={names.onFillPrice} onRestore={names.onRestorePrice} />}
       {names && (

@@ -43,7 +43,9 @@ function rememberSort(sort) {
 // `namesReady` (supabase/032, plan 9N K53): a tile shows its HOME item's
 // name, with the card's own name under it when that differs.
 // `otherNamesOf(entry)`: the other names of its HOME item, for the search.
-export function ShoppingMode({ items, shopOrder, categoryName, totalOf, costOf, budget, search = '', pantryFor = () => null, otherNamesOf = () => [], onCheck, onConfirm, spotId = null, namesReady = false }) {
+// `oneTimeOf(entry)`: whether it shows "1× purchase" (never a durable); it is
+// changed in the List view, not here: a tile stays one big tap.
+export function ShoppingMode({ items, shopOrder, categoryName, totalOf, costOf, budget, search = '', pantryFor = () => null, otherNamesOf = () => [], oneTimeOf = (item) => entryIsOneTime(item, pantryFor(item)) && !isDurable(item), onCheck, onConfirm, spotId = null, namesReady = false }) {
   const [sort, setSortState] = useState(readSort)
   const [arranging, setArranging] = useState(false)
   if (spotId && arranging) setArranging(false)
@@ -64,7 +66,7 @@ export function ShoppingMode({ items, shopOrder, categoryName, totalOf, costOf, 
   const found = query ? items.filter((i) => matchesGrocerySearch(i, query, otherNamesOf(i))) : []
 
   const show = (item, extra = {}) => (
-    <ShopTile key={item.id} item={item} pack={pantryFor(item)} total={totalOf(item)} onCheck={onCheck} namesReady={namesReady} {...extra} hint={extra.showList ? namesHint(item, query, otherNamesOf(item)) : null} highlighted={Boolean(spotId) && item.id === spotId} />
+    <ShopTile key={item.id} item={item} pack={pantryFor(item)} total={totalOf(item)} oneTime={oneTimeOf(item)} onCheck={onCheck} namesReady={namesReady} {...extra} hint={extra.showList ? namesHint(item, query, otherNamesOf(item)) : null} highlighted={Boolean(spotId) && item.id === spotId} />
   )
 
   const setSort = (next) => {
@@ -256,7 +258,7 @@ export function ShoppingMode({ items, shopOrder, categoryName, totalOf, costOf, 
 // One big tile: tap to put it in the cart (or take it out again) — only
 // the cart changes; the purchase is confirmed separately. A one-time
 // purchase shows the grey "1× purchase".
-function ShopTile({ item, pack = null, total, onCheck, showCategory = false, showList = false, hint = null, highlighted = false, namesReady = false }) {
+function ShopTile({ item, pack = null, total, oneTime = false, onCheck, showCategory = false, showList = false, hint = null, highlighted = false, namesReady = false }) {
   const { title, subtitle } = namesReady ? cardTitle(item, pack) : { title: item.name, subtitle: '' }
   return (
     <button
@@ -272,7 +274,7 @@ function ShopTile({ item, pack = null, total, onCheck, showCategory = false, sho
       <span className="flex-1 min-w-0">
         <span className={cn('flex items-center gap-1.5 text-base font-bold min-w-0', item.in_cart ? 'line-through text-[var(--color-icon-muted)]' : 'text-[var(--color-text)]')}>
           <span className="truncate">{title}</span>
-          {entryIsOneTime(item, pack) && <OneTimeBadge className="shrink-0 no-underline" />}
+          {oneTime && <OneTimeBadge className="shrink-0 no-underline" />}
         </span>
         {subtitle && <span className="block text-[11px] text-[var(--color-text-muted)] break-words">{subtitle}</span>}
         <span className="flex items-center gap-1.5 text-xs text-[var(--color-text-muted)]">

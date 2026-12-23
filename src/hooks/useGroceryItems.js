@@ -7,7 +7,10 @@ import { attempt, deleteWithUndo, followUp, inSteps, must } from '../lib/db'
 import { groceryStore } from '../lib/stores'
 import { localDateString } from '../lib/week'
 import { isOffline } from '../lib/connection'
-import { queueCart, queueQuantity, setCart } from '../lib/offlineActions'
+import { queueCart, queueQuantity, setCart, takeToCart } from '../lib/offlineActions'
+import { inCartOrder } from '../lib/grocery'
+import { moveInCartWrites, nextCartTime, placeOf, putBackWrites } from '../lib/cartOrder'
+import { showToast } from '../lib/feedback'
 
 async function createExpense(item, amount, when = new Date()) {
   // The budget category from the item category (see lib/budgetMap.js).
@@ -36,6 +39,59 @@ async function restoreFields(before, patch, table = 'pantry_items') {
   must(await updateRows(table, before.id, original))
 }
 
+// The cart as this device has it now, in order.
+const cartNow = () => inCartOrder(groceryStore.getSnapshot().rows.filter((g) => !g.completed))
+
+// Saves another place in the cart for these cards ([{ id, cart_added_at }]),
+// only while they are in it and not bought. They move on screen at once;
+// when one can't be saved, every card is where it was and the list is read
+// again, so the screen shows what the database has.
+const AT_ONCE = 8
+async function saveCartTimes(writes) {
+  const old = new Map(groceryStore.getSnapshot().rows.map((g) => [g.id, g.cart_added_at ?? null]))
+  writes.forEach(({ id, cart_added_at }) => patchLocal(id, { cart_added_at }))
+  let gone = false
+  try {
+    for (let from = 0; from < writes.length; from += AT_ONCE) {
+      const results = await Promise.all(
+        writes.slice(from, from + AT_ONCE).map(({ id, cart_added_at }) => supabase.from('grocery_items').update({ cart_added_at }).eq('id', id).eq('in_cart', true).eq('completed', false).select())
+      )
+      if (results.some((result) => !must(result).length)) gone = true
+    }
+  } catch (error) {
+    writes.forEach(({ id }) => patchLocal(id, { cart_added_at: old.get(id) ?? null }))
+    throw error
+  }
+  // One left the cart meanwhile, on another device.
+  if (gone) await groceryStore.refresh()
+}
+
+// Undo of taking a card out of the cart (K309): back in its old place, with
+// its old time, also without signal. A card deleted meanwhile (the list only
+// had it for a need that is gone) comes back as it was.
+async function putBackInCart(card, place) {
+  const writes = putBackWrites(cartNow(), card, place)
+  const at = writes.find((w) => w.id === card.id).cart_added_at
+  if (isOffline()) return queueCart({ ...card, cart_added_at: null }, true, at)
+  return attempt(
+    async () => {
+      const rows = must(await setCart(card.id, true, at))
+      if (rows.length) groceryStore.upsertLocal(rows)
+      else {
+        const found = must(await supabase.from('grocery_items').select('*').eq('id', card.id).maybeSingle())
+        const back = found ?? { ...card, in_cart: true, cart_added_at: at }
+        if (!found) must(await supabase.from('grocery_items').upsert([back]))
+        groceryStore.upsertLocal([back])
+      }
+      const others = writes.filter((w) => w.id !== card.id)
+      if (others.length) await saveCartTimes(others)
+    },
+    { onFail: groceryStore.refresh }
+  )
+}
+
+export const TAKEN_MEANWHILE = (name) => `“${name}” is not "to buy" any more (changed on another device?). The list was loaded again — check it, then save again.`
+
 // The grocery list: everything not bought yet (bought items stay in the
 // table for receipts, but leave the list).
 export function useGroceryItems() {
@@ -57,6 +113,8 @@ export function useGroceryItems() {
       payer = 'shared',
       pantryItemId = null,
       oneTime = false,
+      // "Save to cart": straight into the cart, at the bottom.
+      toCart = false,
     }) =>
       attempt(
         async () => {
@@ -77,25 +135,57 @@ export function useGroceryItems() {
                 // A new item not in HOME yet, bought once: Confirm purchase
                 // makes its HOME item one-time too (supabase/023).
                 ...(oneTime ? { one_time: true } : {}),
+                ...(toCart ? { in_cart: true, cart_added_at: nextCartTime(cartNow()) } : {}),
               },
             ])
           )
           groceryStore.upsertLocal(rows)
+          return rows[0]
         },
         { retry: false }
       ),
     []
   )
 
+  // "Save to cart" for something already "to buy" (K309): that card goes
+  // into the cart, at the bottom, with `patch` (what was typed). Another
+  // device was first: nothing changes, the list is read again and it says so.
+  // → { data: the card, error }
+  const putCardInCart = useCallback(async (card, patch) => {
+    const result = await attempt(
+      async () => {
+        const rows = must(await takeToCart(card.id, { ...patch, cart_added_at: nextCartTime(cartNow()) }))
+        if (rows.length) groceryStore.upsertLocal(rows)
+        else await groceryStore.refresh()
+        return rows[0] ?? null
+      },
+      { retry: false, onFail: groceryStore.refresh }
+    )
+    if (result.error || result.data) return result
+    const message = TAKEN_MEANWHILE(card.name)
+    showToast({ message, tone: 'error' })
+    return { data: null, error: { message, changed: true } }
+  }, [])
+
   // Tapping an item puts it in the cart or takes it out — nothing else
   // changes (no stock, history or expense) until the purchase is
-  // confirmed. Shared live by both phones; kept and sent later offline.
+  // confirmed. Shared live by every device; kept and sent later offline.
   // The tap time goes along as the cart time, only when it goes into the
-  // cart: an entry the other phone put in the cart first keeps its time.
+  // cart: an entry another device put in the cart first keeps its time.
+  // Taking it out offers Undo, back in its old place (plan 9R, K309); put in
+  // again without it, it goes to the bottom.
   const toggleCart = useCallback(async (item) => {
     const inCart = !item.in_cart
-    const at = new Date().toISOString()
-    if (isOffline()) return queueCart(item, inCart, at)
+    const cart = cartNow()
+    const card = groceryStore.getSnapshot().rows.find((g) => g.id === item.id) ?? item
+    const place = placeOf(cart, item.id)
+    const at = nextCartTime(cart)
+    const sayOut = () => !inCart && showToast({ message: `“${item.name}” taken out of the cart`, action: { label: 'Undo', onClick: () => putBackInCart(card, place) } })
+    if (isOffline()) {
+      const result = queueCart(item, inCart, at)
+      sayOut()
+      return result
+    }
     const { error } = await attempt(
       async () => {
         const rows = must(await setCart(item.id, inCart, at))
@@ -105,8 +195,24 @@ export function useGroceryItems() {
       },
       { onFail: groceryStore.refresh }
     )
+    if (!error) sayOut()
     return { error }
   }, [])
+
+  // Another number on a card of "Confirm purchase" (K310): it goes there and
+  // the others make room. Worked out from the cart as it is now, also when
+  // Retry repeats it. Needs a connection.
+  const moveInCart = useCallback(
+    (cardId, number) =>
+      attempt(
+        async () => {
+          const writes = moveInCartWrites(cartNow(), cardId, number)
+          if (writes.length) await saveCartTimes(writes)
+        },
+        { onFail: groceryStore.refresh }
+      ),
+    []
+  )
 
   // Price (amount + basis) and quantity edits. If the item was already
   // checked off, its expense follows the new line total — created,
@@ -167,22 +273,6 @@ export function useGroceryItems() {
     [fetchItems]
   )
 
-  // Gives an entry saved without a category its category (and sub-category)
-  // — the grey "No category" label's fix. Its budget category follows the
-  // mapping when it is bought.
-  const updateCategory = useCallback(
-    async (item, { categoryId, subcategoryId = null }) =>
-      attempt(
-        async () => {
-          const patch = { category_id: categoryId, subcategory_id: subcategoryId || null }
-          must(await updateRows('grocery_items', [item.id], patch))
-          groceryStore.patchLocal([item.id], patch)
-        },
-        { onFail: fetchItems }
-      ),
-    [fetchItems]
-  )
-
   // Deletes right away; Undo puts the exact rows back.
   const removeWithUndo = useCallback(
     (query, message) =>
@@ -208,5 +298,5 @@ export function useGroceryItems() {
     [removeWithUndo]
   )
 
-  return { items, addItem, toggleCart, updatePricing, updatePayer, updateCategory, deleteItem }
+  return { items, addItem, putCardInCart, toggleCart, moveInCart, updatePricing, updatePayer, deleteItem }
 }

@@ -102,6 +102,19 @@ async function takeOffShopList(item, entries) {
   })
 }
 
+// The same for the 1× label of a SHOP card (plan 9R, K306), which has one
+// toast of its own: → the rows that really left the list (a card that went
+// into the cart meanwhile stays).
+async function takeOffQuietly(entries) {
+  if (!entries.length) return []
+  const ids = entries.map((g) => g.id)
+  must(await supabase.from('grocery_items').delete().in('id', ids).not('in_cart', 'is', true).eq('completed', false))
+  const left = new Set(must(await supabase.from('grocery_items').select('id').in('id', ids)).map((g) => g.id))
+  const removed = entries.filter((g) => !left.has(g.id))
+  groceryStore.removeLocal(removed.map((g) => g.id))
+  return removed
+}
+
 export function usePantryItems() {
   // Every item exactly as stored.
   const { rows: items } = pantryStore.useRows()
@@ -145,8 +158,11 @@ export function usePantryItems() {
   // `converted`: the editor converted the stock to the new unit (plan 9L
   // K11): its one history row is 'converted' ("Unit changed"), shown with
   // the new stock only ("→ 8 pcs"), never as a difference.
+  // `takeOff` (hooks/cardActions.js): the SHOP cards that leave the list
+  // because the item becomes 1×, read by the caller, who also says so; they
+  // come back as `removed`.
   const updateItem = useCallback(
-    async (item, fields, { converted = false } = {}) => {
+    async (item, fields, { converted = false, takeOff = null } = {}) => {
       const { current_stock: stock, ...patch } = pickFields(fields)
       // The edited stock is applied as a change from what the form started
       // with, so a concurrent change by someone else isn't overwritten.
@@ -155,7 +171,7 @@ export function usePantryItems() {
       // be put back exactly (saving may already remove the automatic one).
       const flagging = patch.one_time === true && !isOneTime(item)
       let toBuy = []
-      if (flagging && !isOffline()) {
+      if (flagging && !takeOff && !isOffline()) {
         try {
           toBuy = await toBuyEntriesOf(item)
         } catch (readError) {
@@ -189,6 +205,13 @@ export function usePantryItems() {
           const ids = entries.filter((g) => !nameElement(item, g.name)).map((g) => g.id)
           if (ids.length) must(await open().in('id', ids))
         })
+      }
+      if (takeOff) {
+        let removed = []
+        await followUp('the shopping list', async () => {
+          removed = await takeOffQuietly(takeOff)
+        })
+        return { data, removed }
       }
       if (flagging) await takeOffShopList(data, toBuy)
       // Undo puts the stock back and takes away its "Adjusted" row; the

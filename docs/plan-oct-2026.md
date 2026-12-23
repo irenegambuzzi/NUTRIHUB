@@ -46,6 +46,9 @@ Contents
      steps (18–19/11), prompts 3c and 3d as built
    - 9Q. Confirm purchase draft (K304 B, as built; no SQL): what is typed on
      "Confirm purchase" is kept on all devices, and Reopen / Undo gives it back
+   - 9R. A long receipt in SHOP (K305–K310, K316–K318, decided 23/12, as
+     built; no SQL): category and 1× on the card, lines of their own, "Save to
+     cart", the number in the cart, items without a price
 10. Risks and decisions
 
 ---
@@ -3898,7 +3901,7 @@ allows 029 (it doesn't touch `arrive_order` / `unarrive_order`).
   the amount was changed elsewhere (K9), one button would put the scaled
   parts in the two fields. Not built; today they are typed again or fixed
   with "Put the difference on {label}". With phase 2.
-- **A Telegram bot** (K176, 11/11; after the AI round): messages and
+- **A Telegram bot** (K176, 11/11; **cancelled 23/12**, see 9R): messages and
   receipt photos in English, Indonesian or Italian go to a Supabase Edge
   Function that calls the Claude API and records expenses and income in the
   app's tables. See 9O K176.
@@ -4034,11 +4037,12 @@ fake database that can't answer now means "not known".
    **Prompts 1–4 built (11–15/11); done after the iPhone test of prompt 4.**
 5. (Replaced 15/11 by 9O K193.) Update round (section 9P): read-only
    analysis first, then building and testing.
-6. AI round (round 8): reading receipt photos and category suggestions,
+6. AI round (round 8): reading receipt photos (**cancelled 23/12**, see 9R)
+   and category suggestions,
    before Family Tree and Trips. Read-only analysis, costs, account and
    credits guided step by step, then building.
 7. Family Tree (another project).
-8. Later: Telegram bot (K176, needs the AI round), Trips & Holidays
+8. Later: Telegram bot (K176, **cancelled 23/12**), Trips & Holidays
    (round 7).
 
 ### iPhone checklist for round 9K
@@ -6311,7 +6315,7 @@ keep working as before), no new offline queue.
 - **K173** (A) TREND follows the period on top: Week → days, Month → weeks (K153), 3 Months / 6 Months / Year / Last 12 months → months, longer → years.
 - **K174** Income "Received by" pills: the "Shared" pill is shown only when the period on screen (before the pill filter) has at least one income entry with received_by = 'shared'. If the "Shared" pill is selected (or remembered on the phone) and it is not shown, the pill becomes "Everyone" (the same way a tap on "Everyone" works, so the remembered value follows). The "Add income" form keeps "Shared" in "Received by". The Expenses / Orders "Paid by" pills don't change.
 - **K175** (A) The "Sort by period" chips are always the TREND bars of the period: Week → days, Month → weeks, 3/6 Months and Year → months, longer spans → years; plus "From"/"To" (this extends K156).
-- **K176** Later (not scheduled, after the AI round): a Telegram bot. Messages and receipt photos in English, Indonesian or Italian, with past dates understood ("yesterday"), go to a Supabase Edge Function, which calls the Claude API and records expenses and income in the same tables as the app. Only the household's two Telegram accounts. A confirmation or an Undo before or after saving. Rough cost estimate of 11/11/2026: about $2–6 a month. Also listed in the "Later (not scheduled)" list of 9K.
+- **K176** (**cancelled 23/12**, see 9R) Later (not scheduled, after the AI round): a Telegram bot. Messages and receipt photos in English, Indonesian or Italian, with past dates understood ("yesterday"), go to a Supabase Edge Function, which calls the Claude API and records expenses and income in the same tables as the app. Only the household's two Telegram accounts. A confirmation or an Undo before or after saving. Rough cost estimate of 11/11/2026: about $2–6 a month. Also listed in the "Later (not scheduled)" list of 9K.
 - **K177** (A) A chart tap that turns a filter off while the list bar is closed leaves the bar closed.
 - **K178** (B) While selecting, closing "Expenses (N)" ends Select like the X ("Stop selecting").
 - **K179** (B) The two K145 items are added to the "Later (not scheduled)" list.
@@ -7675,7 +7679,8 @@ database and shows live on every device. It is no longer lost when the screen
 closes, the app loads again, or another device opens it. "Reopen purchase" and
 "Undo" of a SHOP purchase give back everything typed for it. No new table, SQL
 or package: the existing `household_settings` (`key`, `value`, `updated_at`)
-is used, only its keys starting `confirm_draft:`. Next decision number: K316.
+is used, only its keys starting `confirm_draft:`. Next decision number: K319
+(after 9R).
 
 **What is kept, one row per field** (`src/lib/confirmDraft.js`):
 
@@ -7721,7 +7726,7 @@ trip id is not kept: still one per opened screen.
   not changed since they were read. A card only taken out of the cart keeps its
   draft. Confirm waits until this is done ("Reading what was typed for this
   purchase…").
-- Under the title: "Draft saved on all devices", "Saving…", "Not saved yet —
+- Under the title (since 9R, K317: right above "Shopping day"): "Draft saved on all devices", "Saving…", "Not saved yet —
   offline" or "Not saved yet — trying again", and "Clear draft" (asks first;
   the cards, their prices and the photos in Receipts stay).
 
@@ -7767,6 +7772,111 @@ look-alike of the 9P block learned `like`, `lte`, `range` and `onConflict`,
 which Reopen now uses; no expectation changed. 146 files, 2784 → 148 files,
 2829 tests. Lint: only the old warning `supabase/migrations.test.js:538`.
 Build ok. Not looked at in a real browser or on an iPhone.
+
+---
+
+### 9R. A long receipt in SHOP (K305–K310, K316–K318, decided 23/12, as built; code and tests only, no SQL)
+
+**Goal.** A long receipt is typed in SHOP without a trip through HOME: the
+category and the 1× label are put right on the card, different things with a
+similar name can be lines of their own, and the order is that of the receipt.
+
+**Cancelled 23/12:** reading receipt photos with AI (round 8) and the Telegram
+bot (K176). Neither is built. Next decision number: **K319** (K311–K315 were
+not used in this round).
+
+**Decisions**
+
+- **K305** The category of a card can be changed on every card of "Confirm
+  purchase" and of the List view, not only when it is empty (a tile in Shop
+  mode stays one big tap). A card with a HOME item (its link, its name or
+  another name: `pantryItemFor`) changes the item and all its open cards; one
+  without keeps it on the card, and its new HOME item gets it. When an older
+  card and its HOME item differ, the item's category counts everywhere.
+  Durables cards stay an expense only, with their own. A card with a HOME item
+  can't go to Durables or to a category whose budget is a durable one,
+  whatever its stock.
+- **K306** The 1× label can be put on and taken off on the same cards (only
+  shown in Shop mode; never on a durable). An item with other names, or a card
+  with more name lines, asks first and names them all.
+- **K307** "Already on your SHOP list" has "Add as a separate line" when the
+  name typed isn't that of any open card.
+- **K308** "It's another name of…" also in "+ Add to SHOP list". 1× items are
+  not offered; choosing an item turns 1× off and says so.
+- **K309** "Save to cart" puts the line typed straight into the cart, at the
+  bottom. Taking a card out of the cart offers Undo, back in its old place;
+  without Undo it goes to the bottom when put in again (17/10).
+- **K310** Every card of "Confirm purchase" has its number in the cart;
+  another number moves it.
+- **K316** Lines without a price are named above the Confirm button, which
+  they never lock.
+- **K317** "Draft saved on all devices" and "Clear draft" are right above
+  "Shopping day": green with a check when saved, amber when not.
+- **K318** Putting the cart in another order never gives a card a time newer
+  than the newest card in it.
+
+**As built**
+
+- *One place for the category* (`src/lib/cardHome.js` `withHomeCategory`,
+  used by `useGroceryList`): List, Shop, the category filter, "Confirm
+  purchase", "Order online" and the budget category all read it there.
+- *Changing it* (`src/hooks/cardActions.js` `changeCardCategory`): the item and
+  its cards are saved together or not at all. One toast with Undo: the item,
+  each card's own old category, and the remembered category of each name
+  (`remember` now returns how to take it back). Undo leaves alone what was
+  changed again or bought meanwhile. Purchases made before never change.
+- *Before Confirm* (`usePurchase.js` `saveCategories`): a card whose category
+  in the database differs from the one used gets it before
+  `confirm_shopping_trip`, because the purchase line keeps a copy of the card
+  and "Apply the mapping to past purchases" goes by it.
+- *1×* (`changeCardOneTime`): on the card, or through `updateItem` for a HOME
+  item. Its cards "to buy" leave the list, also the one tapped; cards in the
+  cart or ordered online never. One toast; Undo gives the label and the cards
+  back. "Edit item" in HOME is as before.
+- *Lines of their own* (`src/lib/similarItems.js` `listedFor`): the typed name
+  is compared with every open card first. The new card has the typed name, is
+  linked to the same HOME item, and the word is saved as another name of it
+  after the card is (K58, K59).
+- *"Save to cart"* (`cardToTake`): a card "to buy" with the typed name goes in
+  itself, and so does the item's automatic card when another name of the item
+  was typed (it takes that name). What was typed wins; an empty price or
+  "Paid by" keeps the card's. One update, only while the card is still "to
+  buy". Then the parts of its draft that would write over it go (`name`,
+  `typed`, `fill`, `quantityText`, `totalText`). The card counts as typed by
+  hand from then on, so the list never takes it away by itself.
+- *The order* (`src/lib/cartOrder.js`) is only `cart_added_at`, so every device
+  follows. One card is written when there is room between its neighbours;
+  else the whole cart is spaced 1 s apart, back from its newest card. Only
+  cards still in the cart and not bought are written. A failure puts the old
+  order back, reads the list again and offers Retry.
+- `AnotherNameOf` moved from the MONEY form to `components/ui`, unchanged
+  there.
+
+**Edge cases**
+
+- A HOME item without a category says nothing: the card's own shows.
+- An entry already ordered online shows its number on "Confirm purchase", but
+  no category or 1× (it isn't part of the purchase).
+- In the form, a category picked by hand for something in HOME is the item's
+  too (own toast and Undo). Durables picked for a new card still makes an
+  expense only, as before.
+- Undo without signal keeps the old time; if the cart was put in another
+  order meanwhile, only that card is placed, by its old time or halfway
+  between its old neighbours.
+- An automatic card the list deleted after it left the cart comes back whole
+  with Undo.
+- Moving a card and "Save to cart" need a connection; in and out of the cart
+  don't.
+- A device on an older app version may show the old category of an older card.
+
+**Tests.** New: `src/lib/cartOrder.test.js`, `src/lib/cardHome.test.js`,
+`src/lib/separateLines.test.js` (the rules) and
+`supabase/receiptOrder.test.jsx` (the real SHOP page, hooks and stores over
+the real SQL in PGlite). `supabase/household.fixture.js` holds the test
+database, moved out of `confirmDraft.test.jsx` as it was; no expectation of
+an older test changed. 148 files, 2829 → 152 files, 2876 tests. Lint: only
+the old warning `supabase/migrations.test.js:538`. Build ok. Looked at in a
+browser with made-up data at 390 and 1280 px; not on an iPhone.
 
 ---
 

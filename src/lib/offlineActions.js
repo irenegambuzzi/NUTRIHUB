@@ -73,6 +73,12 @@ export function setCart(id, inCart, at = null) {
     .select()
 }
 
+// "Save to cart" on a card that is still "to buy" (plan 9R, K309): it goes in
+// with everything that changes on it, in one update, only while it isn't in
+// a cart or bought yet. No row back: another device was first.
+export const takeToCart = (id, patch) =>
+  supabase.from('grocery_items').update({ ...patch, in_cart: true }).eq('id', id).eq('completed', false).not('in_cart', 'is', true).select()
+
 const setInCart = async ({ id, inCart, at = null }) => {
   // Only while not bought yet.
   must(await setCart(id, inCart, at))

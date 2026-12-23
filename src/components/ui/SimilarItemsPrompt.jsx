@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { AlertTriangle } from 'lucide-react'
 import { cn } from '../../lib/cn'
-import { CHANGE_ON_CARD, CREATE_NEW_HINT, alreadyListedText, createNewLabel, moreMatchesText } from '../../lib/similarItems'
+import { CHANGE_ON_CARD, CREATE_NEW_HINT, SEPARATE_LINE, alreadyListedText, createNewLabel, moreMatchesText } from '../../lib/similarItems'
 
 // The inline questions of the similar-name safety net (plan 9G), shown
 // under the name field — never a popup. Long names wrap, so nothing
@@ -57,7 +57,9 @@ export function CreateNewHint({ className = '' }) {
 // changes) and, to buy or in the cart, "Change the quantity or price on
 // its card." with "Go to card" (`onGoToCard`); ordered online — the order
 // can't change — "Add anyway" (`onAddAnyway`, a new card to buy).
-export function AlreadyListed({ found, onOk, onGoToCard, onAddAnyway, busy = false, className = '' }) {
+// `onAddSeparate` (plan 9R, K307): what was typed has another name than that
+// card, so it can have a line of its own.
+export function AlreadyListed({ found, onOk, onGoToCard, onAddAnyway, onAddSeparate = null, busy = false, className = '' }) {
   const ref = useShown(true)
   const ordered = found.state === 'ordered'
   return (
@@ -73,6 +75,11 @@ export function AlreadyListed({ found, onOk, onGoToCard, onAddAnyway, busy = fal
         <button type="button" disabled={busy} onClick={ordered ? onAddAnyway : onGoToCard} className={cn(choice, 'w-auto flex-1')}>
           {ordered ? 'Add anyway' : 'Go to card'}
         </button>
+        {onAddSeparate && !ordered && (
+          <button type="button" disabled={busy} onClick={onAddSeparate} className={choice}>
+            {SEPARATE_LINE}
+          </button>
+        )}
       </div>
     </div>
   )

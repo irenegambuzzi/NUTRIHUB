@@ -3,7 +3,7 @@ import { isNetworkError, isOffline, onConnectionChange } from './connection'
 import { must } from './db'
 import { toastSaveError } from './feedback'
 import { confirmDraftStore, draftEcho, groceryStore } from './stores'
-import { DRAFT_PREFIX, TRIP_PREFIX, cardIdOfKey, cardPrefix, emptyDraft, isDraftKey, likePrefix, newestInCart, photoKey, readDraft, staleDraft, tripKey } from './confirmDraft'
+import { DRAFT_PREFIX, TRIP_PREFIX, cardIdOfKey, cardKey, cardPrefix, draftCard, emptyDraft, isDraftKey, likePrefix, newestInCart, photoKey, readDraft, staleDraft, tripKey } from './confirmDraft'
 
 // Keeps the "Confirm purchase" draft (lib/confirmDraft.js) in the database
 // and on this device (plan 9Q). Every change shows at once, is written down
@@ -30,6 +30,9 @@ const BATCH = 200
 const PAGE = 1000
 const DELETES_AT_ONCE = 8
 export const DRAFT_SAVE_ERROR = "Couldn't save what you typed for this purchase — it's kept on this device and will be sent again."
+
+// What the "+ Add to SHOP list" form replaces of a card's draft.
+const FORM_FIELDS = ['name', 'typed', 'fill', 'quantityText', 'totalText']
 
 const covers = (op, row) => row.key.startsWith(op.prefix) && (!op.upTo || !(Date.parse(row.updated_at) > Date.parse(op.upTo)))
 
@@ -335,6 +338,29 @@ export function createDraftSync({ store, client }) {
     return kept
   }
 
+  // "Save to cart" on a card already on the list (plan 9R, K309): what was
+  // typed in the form is on the card now (`saved`: its columns), so what the
+  // draft still has for these parts of it goes, like a change of those
+  // columns that couldn't be sent yet. Everything else typed for it stays.
+  function replaced(cardId, saved) {
+    const slot = `card:${cardId}`
+    const waiting = ops.get(slot)
+    if (waiting) {
+      const patch = Object.fromEntries(Object.entries(waiting.patch).filter(([column]) => !saved.includes(column)))
+      if (Object.keys(patch).length) ops.set(slot, { ...waiting, patch })
+      else ops.delete(slot)
+    }
+    removeAll(FORM_FIELDS.map((field) => cardKey(cardId, field)))
+    return flush()
+  }
+
+  // The names typed on lines 2…N of a card, also while "Confirm purchase" is
+  // closed. Throws when they can't be read.
+  async function namesOfCard(cardId) {
+    const typed = readDraft(withWaiting(await readRows(cardPrefix(cardId))))
+    return draftCard(typed, cardId).lines.map((line) => line.name.trim()).filter(Boolean)
+  }
+
   // While a reopened purchase is being put back, nothing can be confirmed.
   async function whileFilling(work) {
     filling++
@@ -369,6 +395,8 @@ export function createDraftSync({ store, client }) {
     purchased,
     clear,
     fill,
+    replaced,
+    namesOfCard,
     whileFilling,
     ignore,
     // The field being typed in was left: news about it shows again.

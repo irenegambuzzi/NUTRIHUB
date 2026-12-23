@@ -11,6 +11,7 @@ export function SearchBox({ value, onChange, placeholder, bigClear = false }) {
       <Input placeholder={placeholder} value={value} onChange={(e) => onChange(e.target.value)} className={bigClear ? 'pl-8 pr-10' : 'pl-8 pr-8'} aria-label={placeholder} />
       {value && (
         <button
+          type="button"
           onClick={() => onChange('')}
           title="Clear search"
           aria-label="Clear search"

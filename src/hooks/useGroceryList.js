@@ -1,6 +1,8 @@
 import { useCallback, useMemo } from 'react'
 import { payerTotals as payerTotalsOf } from '../lib/payers'
 import { inCartOrder, normName, PRIORITY, sortGroceryItems } from '../lib/grocery'
+import { pantryItemFor } from '../lib/purchase'
+import { withHomeCategory } from '../lib/cardHome'
 import { isDurable, restockReason } from '../lib/inventory'
 import { lineTotal } from '../lib/pricing'
 import { useGroceryItems } from './useGroceryItems'
@@ -8,10 +10,14 @@ import { usePantryItems } from './usePantryItems'
 import { useBudget } from './useBudget'
 import { orderStore } from '../lib/stores'
 import { addOtherNames } from '../lib/itemNames'
+import { changeCardCategory, changeCardOneTime } from './cardActions'
 
 // Reason order for each sort (lib/grocery.js); budget planning always
 // uses PRIORITY.
 export { PRIORITY }
+
+// What an entry's HOME item is found by.
+const homeKey = (g) => `${g.pantry_item_id ?? ''}|${g.name}`
 
 // The grocery list as the page shows it: each entry's reason and line
 // total, the totals and budget plan, and the cart. Tapping an item only
@@ -21,9 +27,19 @@ export { PRIORITY }
 // An entry ordered online (an order on the way linked to it, supabase/021)
 // is not "to buy": it is left out of the list, totals and budget, and
 // shown apart (`onTheWay`). `openOrderOf(entry)` gives its order.
+//
+// An entry with a HOME item has the item's category here, whatever an older
+// one still holds (lib/cardHome.js withHomeCategory, plan 9R K305): this is
+// the only place that says so, for every screen that shows or buys it.
 export function useGroceryList() {
   const grocery = useGroceryItems()
-  const { items: allItems, toggleCart } = grocery
+  const { items: storedItems, toggleCart } = grocery
+  const { items: pantryItems, updateItem } = usePantryItems()
+  // The HOME item of an entry, found as "Confirm purchase" finds it (an old
+  // group row only through a link). Looked up once per link and name.
+  const homes = useMemo(() => new Map(storedItems.map((g) => [homeKey(g), pantryItemFor(g, pantryItems)])), [storedItems, pantryItems])
+  const pantryFor = useCallback((g) => (homes.has(homeKey(g)) ? homes.get(homeKey(g)) : pantryItemFor(g, pantryItems)), [homes, pantryItems])
+  const allItems = useMemo(() => storedItems.map((g) => withHomeCategory(g, pantryFor(g))), [storedItems, pantryFor])
   const { rows: orders } = orderStore.useRows()
   const openOrders = useMemo(() => new Map(orders.filter((o) => o.status === 'on_the_way' && o.grocery_item_id).map((o) => [o.grocery_item_id, o])), [orders])
   const openOrderOf = useCallback((g) => openOrders.get(g.id) ?? null, [openOrders])
@@ -33,19 +49,15 @@ export function useGroceryList() {
   // included: the confirm screen warns about that one. Oldest in the cart
   // first.
   const cartItems = useMemo(() => inCartOrder(allItems), [allItems])
-  const { items: pantryItems } = usePantryItems()
   const { groceryBudget, saveGroceryBudget } = useBudget()
 
-  const pantryById = useMemo(() => new Map(pantryItems.map((p) => [p.id, p])), [pantryItems])
   // By name, never a group row from an older app version (see
-  // pantryItemFor): only a link by id points to one. Another name of an item
-  // counts too, after every item's own name.
+  // pantryItemFor). Another name of an item counts too, after every item's
+  // own name.
   const pantryByName = useMemo(() => {
     const plain = pantryItems.filter((p) => !p.is_group)
     return addOtherNames(new Map(plain.map((p) => [normName(p.name), p])), plain)
   }, [pantryItems])
-
-  const pantryFor = useCallback((g) => pantryById.get(g.pantry_item_id) || pantryByName.get(normName(g.name)), [pantryById, pantryByName])
 
   // Why each entry is on the list, worked out live from its pantry item
   // (the card's colour and place).
@@ -106,8 +118,12 @@ export function useGroceryList() {
     return { marks, order, remaining }
   }, [budgetActive, groceryBudget, boughtTotal, groceryItems, reasonOf, totalOf, costOf])
 
+  const setOneTime = useCallback((g, on, options) => changeCardOneTime(g, on, { ...options, updateItem }), [updateItem])
+
   return {
     ...grocery,
+    updateCategory: changeCardCategory,
+    setOneTime,
     items,
     onTheWay,
     openOrderOf,

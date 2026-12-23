@@ -167,17 +167,20 @@ async function syncItemNow(id) {
 // "Confirm purchase" checks the database cart before anything is sent (plan
 // 9P, K214): the cards in the cart there that this screen doesn't show
 // (`shownIds`: every card on it, in this trip or not) are read, put on this
-// device's list and returned; nothing is confirmed then. [] when the screen
-// shows them all. Throws if the cart can't be read.
-export async function unseenCartCards(shownIds) {
+// device's list and returned as `unseen`; nothing is confirmed then. [] when
+// the screen shows them all. `cart`: the cards in the cart there, with the
+// category each has now. Throws if the cart can't be read.
+async function readCart(shownIds) {
   const shown = new Set(shownIds)
-  const inCart = must(await supabase.from('grocery_items').select('id').eq('in_cart', true).eq('completed', false))
-  const missing = inCart.map((r) => r.id).filter((id) => !shown.has(id))
-  if (!missing.length) return []
-  const rows = must(await supabase.from('grocery_items').select('*').in('id', missing))
-  groceryStore.upsertLocal(rows)
-  return rows
+  const cart = must(await supabase.from('grocery_items').select('id, category_id, subcategory_id').eq('in_cart', true).eq('completed', false))
+  const missing = cart.map((r) => r.id).filter((id) => !shown.has(id))
+  if (!missing.length) return { cart, unseen: [] }
+  const unseen = must(await supabase.from('grocery_items').select('*').in('id', missing))
+  groceryStore.upsertLocal(unseen)
+  return { cart, unseen }
 }
+
+export const unseenCartCards = async (shownIds) => (await readCart(shownIds)).unseen
 
 async function notesAfterReopen(seen) {
   if (!seen) return []
@@ -241,6 +244,23 @@ export async function recordMoneyPurchase({ payload, restocked = [] }) {
   return result
 }
 
+// The category each card is bought with, on the card itself before anything
+// is confirmed (plan 9R, K305): the purchase line keeps a copy of the card,
+// and "Apply the mapping to past purchases" goes by that copy. A card still
+// holding another one in the database (`cart`, as just read: an older card,
+// or a HOME item changed since) would move the right expense to the wrong
+// budget category later.
+async function saveCategories(lines, cart) {
+  const stored = new Map(cart.filter((row) => 'category_id' in row).map((row) => [row.id, row]))
+  for (const { item } of lines) {
+    const row = item.cardId ? null : stored.get(item.id)
+    const patch = { category_id: item.category_id ?? null, subcategory_id: item.subcategory_id ?? null }
+    if (!row || ((row.category_id ?? null) === patch.category_id && (row.subcategory_id ?? null) === patch.subcategory_id)) continue
+    must(await updateRows('grocery_items', item.id, patch))
+    groceryStore.patchLocal([item.id], patch)
+  }
+}
+
 // Confirming the cart: everything (stock, history, expenses dated by the
 // shopping day, new pantry items, items marked bought, receipt photos
 // linked) is saved at once by confirm_shopping_trip, or nothing is.
@@ -260,14 +280,16 @@ export async function recordMoneyPurchase({ payload, restocked = [] }) {
 // can't be made (offline, a failed read) → nothing is sent, with the usual
 // messages; Retry runs `again` (pressing Confirm again).
 export async function confirmCart({ id, date, lines, answers, totalOf, photoIds, patches = [], shopId = null, paidBy = null, pricing = null, partsByItem = null, shownIds = null, again = null }) {
+  let cart = []
   if (shownIds) {
     if (isOffline()) {
       showToast({ message: OFFLINE_MESSAGE, key: 'offline' })
       return { data: null, error: { message: OFFLINE_MESSAGE, offline: true } }
     }
     try {
-      const unseen = await unseenCartCards(shownIds)
-      if (unseen.length) return { data: null, error: null, unseen }
+      const read = await readCart(shownIds)
+      if (read.unseen.length) return { data: null, error: null, unseen: read.unseen }
+      cart = read.cart
     } catch (error) {
       toastSaveError(error, again)
       return { data: null, error }
@@ -276,6 +298,7 @@ export async function confirmCart({ id, date, lines, answers, totalOf, photoIds,
   let flowReady = false
   const result = await attempt(
     async () => {
+      await saveCategories(lines, cart)
       for (const { id: itemId, patch } of patches) {
         must(await updateRows('grocery_items', itemId, patch))
         groceryStore.patchLocal([itemId], patch)

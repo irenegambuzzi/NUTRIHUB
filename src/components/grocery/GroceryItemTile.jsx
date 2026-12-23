@@ -3,7 +3,8 @@ import { Check, Globe, Trash2 } from 'lucide-react'
 import { CategoryIcon } from '../ui/CategoryIcon'
 import { OneTimeBadge } from '../ui/OneTimeBadge'
 import { NoCategoryLabel } from '../ui/NoCategoryLabel'
-import { FixCategory } from './FixCategory'
+import { CategoryButton, FixCategory } from './FixCategory'
+import { OneTimeButton } from './OneTimeButton'
 import { PayerPicker } from './shared'
 import { EntryEditor, PriceButton, QuantityStepper } from './EntryControls'
 import { useEntryEditing } from '../../hooks/useEntryEditing'
@@ -12,6 +13,7 @@ import { chosenPayer } from '../../lib/payers'
 import { cardTitle } from '../../lib/itemNames'
 import { GROCERY_LIST_LABELS, listOf } from '../../lib/grocerySearch'
 import { cn } from '../../lib/cn'
+import { isDurable } from '../../lib/inventory'
 import { inventoryCategoryColor } from '../../lib/categoryColors'
 import { RESTOCK_LABELS, SMALL_LABEL, STATUS_STYLES } from '../../lib/inventoryStyles'
 
@@ -21,7 +23,10 @@ import { RESTOCK_LABELS, SMALL_LABEL, STATUS_STYLES } from '../../lib/inventoryS
 // `highlighted`: outlined for a moment after "Go to card" (data-spot).
 // `namesReady` (supabase/032, plan 9N K53): the title is the HOME item's
 // name (`pack`), with the card's own name under it when that differs.
-export function GroceryItemTile({ item, showList = false, hint = null, reason, pack, total, budgetMark, categoryName, onToggle, onDelete, onUpdatePricing, onUpdatePayer, onUpdateCategory = null, onOrderOnline = null, orderFirst = false, usualShop = null, oneTime = false, highlighted = false, namesReady = false }) {
+// `onUpdateCategory` / `onOneTime` (plan 9R, K305, K306): the category and
+// the 1× label can be changed here, outside the big button that puts the
+// card in the cart; without them they are only shown.
+export function GroceryItemTile({ item, showList = false, hint = null, reason, pack, total, budgetMark, categoryName, onToggle, onDelete, onUpdatePricing, onUpdatePayer, onUpdateCategory = null, onOneTime = null, onOrderOnline = null, orderFirst = false, usualShop = null, oneTime = false, highlighted = false, namesReady = false }) {
   const c = inventoryCategoryColor(item.category_id)
   const edit = useEntryEditing(item, pack, onUpdatePricing)
   const label = RESTOCK_LABELS[reason]
@@ -40,7 +45,9 @@ export function GroceryItemTile({ item, showList = false, hint = null, reason, p
         'relative rounded-3xl border p-3.5 shadow-sm transition-all duration-200',
         item.in_cart ? 'bg-[var(--color-surface-soft)] border-[var(--color-border)] opacity-60' : tone,
         budgetMark === 'over' && 'opacity-60',
-        highlighted && 'ring-2 ring-[var(--color-primary)] opacity-100'
+        highlighted && 'ring-2 ring-[var(--color-primary)] opacity-100',
+        // The category pickers need the whole width.
+        fixing && 'col-span-full opacity-100'
       )}
     >
       <button
@@ -66,11 +73,18 @@ export function GroceryItemTile({ item, showList = false, hint = null, reason, p
         </p>
         {subtitle && <p className="text-[10px] text-[var(--color-text-muted)] leading-tight break-words pr-4">{subtitle}</p>}
         <p className="text-[11px] text-[var(--color-text-muted)] mt-0.5">
-          {item.in_cart && 'In the cart · '}
-          {item.category_id && categoryName(item.category_id)}
+          {[item.in_cart && 'In the cart', !onUpdateCategory && item.category_id && categoryName(item.category_id)].filter(Boolean).join(' · ')}
         </p>
-        {oneTime && <OneTimeBadge className="inline-block mt-1" />}
+        {oneTime && !onOneTime && <OneTimeBadge className="inline-block mt-1" />}
       </button>
+
+      {(onUpdateCategory || onOneTime) && (
+        <div className="flex flex-wrap items-center gap-x-2">
+          {onUpdateCategory && <CategoryButton item={item} categoryName={categoryName} open={fixing} onToggle={() => setFixing((v) => !v)} />}
+          {onOneTime && <OneTimeButton name={item.name} on={oneTime} onChange={(on) => onOneTime(item, on)} />}
+        </div>
+      )}
+      {fixing && <FixCategory item={item} home={isDurable(item) || pack?.is_group ? null : pack} onUpdateCategory={onUpdateCategory} onDone={() => setFixing(false)} />}
 
       <QuantityStepper item={item} pack={pack} edit={edit} className="mt-1.5" />
 
@@ -88,21 +102,13 @@ export function GroceryItemTile({ item, showList = false, hint = null, reason, p
         </span>
       )}
 
-      {((!item.in_cart && (label || budgetMark)) || !item.category_id) && (
+      {((!item.in_cart && (label || budgetMark)) || (!item.category_id && !onUpdateCategory)) && (
         <div className="flex flex-wrap gap-1 mt-1">
-          {!item.category_id && (onUpdateCategory ? (
-            <button type="button" onClick={() => setFixing((v) => !v)} aria-label={`Choose a category for ${item.name}`} aria-expanded={fixing}>
-              <NoCategoryLabel />
-            </button>
-          ) : (
-            <NoCategoryLabel />
-          ))}
+          {!item.category_id && !onUpdateCategory && <NoCategoryLabel />}
           {!item.in_cart && label && <span className={cn(SMALL_LABEL, label.className)}>{label.label}</span>}
           <BudgetMark mark={budgetMark} />
         </div>
       )}
-
-      {fixing && !item.category_id && <FixCategory item={item} onUpdateCategory={onUpdateCategory} onDone={() => setFixing(false)} />}
 
       {edit.editing ? <EntryEditor item={item} pack={pack} edit={edit} /> : <PriceButton item={item} pack={pack} total={total} edit={edit} />}
 
