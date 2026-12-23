@@ -127,9 +127,8 @@ describe('MONEY Add expense: the purchase form', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
     type('Name of item 2', 'Shampoo')
     type('Price of item 2', '4')
-    // Shampoo has a HOME category: Add to HOME starts on; switched off here.
-    expect(screen.getByLabelText('Add to HOME of item 2').checked).toBe(true)
-    fireEvent.click(screen.getByLabelText('Add to HOME of item 2'))
+    // Shampoo has a HOME category, but is not in HOME: off (plan 9S, K274).
+    expect(screen.getByLabelText('Add to HOME of item 2').checked).toBe(false)
     const save = screen.getByRole('button', { name: 'Save purchase · €6.00' })
     fireEvent.click(save)
     await waitFor(() => expect(recordMoneyPurchase).toHaveBeenCalledTimes(1))
@@ -244,6 +243,8 @@ describe('MONEY Add expense: the purchase form', () => {
     expect(screen.getByText('Adds to "Tuc" in HOME (+1 pack).')).toBeTruthy()
     expect(screen.queryByLabelText(/Variant/)).toBeNull()
     type('Name', 'Chips')
+    // A new name starts with Add to HOME off (plan 9S, K274): ticked here.
+    fireEvent.click(screen.getByLabelText('Add to HOME'))
     expect(screen.getByText('New in HOME (shown as New Item).')).toBeTruthy()
     expect(screen.queryByLabelText(/Variant/)).toBeNull()
     expect(document.body.textContent).not.toMatch(/Which variant|Choose a variant|has no variants yet|is a group/)
@@ -261,6 +262,8 @@ describe('MONEY Add expense: the purchase form', () => {
   it('a new HOME item has 1× and Min; Min hides while 1× is on', () => {
     form()
     type('Name', 'Shampoo')
+    // A new name starts with Add to HOME off (plan 9S, K274): ticked here.
+    fireEvent.click(screen.getByLabelText('Add to HOME'))
     expect(screen.getByText('New in HOME (shown as New Item).')).toBeTruthy()
     expect(screen.getByLabelText('Minimum stock').value).toBe('0')
     fireEvent.click(screen.getByRole('checkbox', { name: /One-time purchase/ }))
@@ -294,6 +297,8 @@ describe('MONEY Add expense: the purchase form', () => {
   it('chips under the name: tapping one fills the HOME category and the budget category follows the mapping', () => {
     form()
     type('Name', 'Shampoo')
+    // A new name starts with Add to HOME off (plan 9S, K274): ticked here.
+    fireEvent.click(screen.getByLabelText('Add to HOME'))
     // the first chip is what the name already filled in; tap the second
     expect(screen.getByRole('button', { name: 'Toiletries' }).getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: 'Dairy' }))
@@ -307,11 +312,34 @@ describe('MONEY Add expense: the purchase form', () => {
     form()
     type('Name', 'Shampoo')
     type('Price', '4')
+    // A new name starts with Add to HOME off (plan 9S, K274): ticked here.
+    fireEvent.click(screen.getByLabelText('Add to HOME'))
     fireEvent.click(screen.getByRole('button', { name: 'Dairy' }))
     fireEvent.click(screen.getByRole('button', { name: /Add expense|Save purchase/ }))
     await waitFor(() => expect(remember).toHaveBeenCalledTimes(1))
     expect(remember.mock.calls[0].slice(0, 3)).toEqual(['Shampoo', 'dairy', null])
     expect(remember.mock.calls[0][3].chips).toHaveLength(2)
+  })
+
+  it('a new name (K274): Add to HOME off and no HOME item category, also with a suggestion; nothing of it is sent or remembered', async () => {
+    addExpenseOnce.mockResolvedValue({ error: null })
+    form()
+    type('Name', 'Shampoo')
+    type('Price', '4')
+    expect(screen.getByLabelText('Add to HOME').checked).toBe(false)
+    expect(screen.queryByText('HOME item category')).toBeNull()
+    expect(screen.queryByLabelText('Item category')).toBeNull()
+    // The hidden suggestion may still fill the budget, without saying from where.
+    expect(screen.getByLabelText('Budget category').value).toBe('groceries')
+    expect(screen.queryByText(/HOME category's budget mapping/)).toBeNull()
+    // A category picked while it was on, then turned off again.
+    fireEvent.click(screen.getByLabelText('Add to HOME'))
+    fireEvent.click(screen.getByRole('button', { name: 'Dairy' }))
+    expect(screen.getByText('HOME item category')).toBeTruthy()
+    fireEvent.click(screen.getByLabelText('Add to HOME'))
+    fireEvent.click(screen.getByRole('button', { name: 'Add expense · €4.00' }))
+    await waitFor(() => expect(addExpenseOnce).toHaveBeenCalledTimes(1))
+    expect(remember).not.toHaveBeenCalled()
   })
 
   it('a row with Add to HOME off gets budget chips; the pick is its budget category and is remembered as such', async () => {

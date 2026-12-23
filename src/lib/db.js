@@ -77,6 +77,7 @@ export async function followUp(what, fn) {
 // toast with a button, TOAST_WITH_ACTION_MS in feedback.js).
 // `remove()` deletes and returns a snapshot of exactly what it removed;
 // `restore(snapshot)` puts it back and must be safe to repeat (upsert).
+// `message` may be worked out from the snapshot; null: nothing to tell.
 // `onFail` runs after any failure (usually a reload).
 export async function deleteWithUndo({ remove, restore, message = 'Deleted', onFail }) {
   if (isOffline()) return refuseOffline()
@@ -97,7 +98,8 @@ export async function deleteWithUndo({ remove, restore, message = 'Deleted', onF
       toastSaveError(error, undo, "Couldn't undo — check your connection.")
     }
   }
-  showToast({ message, action: { label: 'Undo', onClick: undo } })
+  const text = typeof message === 'function' ? message(snapshot) : message
+  if (text) showToast({ message: text, action: { label: 'Undo', onClick: undo } })
   return { error: null, snapshot }
 }
 

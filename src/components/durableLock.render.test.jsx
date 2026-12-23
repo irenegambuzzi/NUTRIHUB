@@ -121,11 +121,24 @@ describe('MONEY Add expense: a durable row', () => {
     expect(screen.queryByText(/One-time purchase/)).toBeNull()
   })
 
+  it('locked by its HOME category: that category stays visible, so it can be corrected (K274)', () => {
+    form()
+    type('Name', 'Sandali')
+    expect(screen.getByLabelText('Add to HOME').disabled).toBe(true)
+    expect(screen.getByText('HOME item category')).toBeTruthy()
+    const select = screen.getByLabelText('Item category')
+    const other = [...select.options].find((o) => o.value && o.value !== select.value && !o.disabled)
+    type('Item category', other.value)
+    expect(screen.getByLabelText('Add to HOME').disabled).toBe(false)
+  })
+
   it('a durable budget category locks a consumable HOME category; a consumable budget releases it', () => {
     form()
     type('Name', 'Milk')
     type('Price', '2')
     expect(screen.getByLabelText('Add to HOME').disabled).toBe(false)
+    // A new name starts off (plan 9S, K274): ticked here.
+    fireEvent.click(screen.getByLabelText('Add to HOME'))
     expect(screen.getByLabelText('Add to HOME').checked).toBe(true)
     type('Budget category', SHOPPING)
     expect(screen.getByLabelText('Add to HOME').disabled).toBe(true)

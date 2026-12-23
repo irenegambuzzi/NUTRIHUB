@@ -7,6 +7,7 @@ import { ShopTag } from '../ui/ShopIcon'
 import { parseLocalDate } from '../../lib/week'
 import { purchaseCouponNote } from '../../lib/discounts'
 import { PartAmount, SharedPartsNote } from './SharedParts'
+import { PhotoCount, PhotoCountButton } from './PurchasePhotos'
 
 const paidByLabel = (value) => PAID_BY_OPTIONS.find((o) => o.value === value)?.label || value
 const dateLabel = (date) => parseLocalDate(date).toLocaleDateString('en-GB')
@@ -41,12 +42,15 @@ function Row({ title, detail, note = '', extra = null, amount, amountNode = null
 // `noteOf(expense)` → a line in green under it (the discount history of an
 // order's expense, "€80.00 → €56.00 (−30%)"), or ''. A Shared expense
 // with parts also shows them (plan 9K); in a personal view its part reads
-// "€100.00 of €268.58".
-export function ExpenseRow({ expense, names, shopOf, noteOf = () => '', onEdit, onDelete }) {
+// "€100.00 of €268.58". `photoPanel` (with `photoCount`): the expense is all
+// a sorted group shows of its purchase, so the purchase's receipt photos
+// (plan 9S, K312) open under it with the small camera.
+export function ExpenseRow({ expense, names, shopOf, noteOf = () => '', onEdit, onDelete, photoCount = 0, photoPanel = null }) {
+  const [photosOpen, setPhotosOpen] = useState(false)
   const { main, sub } = names(expense.category_id)
   const shop = shopOf?.(expense.shop_id)
   const parts = [dateLabel(expense.expense_date), sub && main ? `${main} › ${sub}` : null, shop ? <ShopTag key="shop" shop={shop} /> : null, paidByLabel(expense.paid_by)].filter(Boolean)
-  return (
+  const row = (
     <Row
       title={expense.description || sub || main || 'Expense'}
       detail={parts.flatMap((part, i) => (i ? [' · ', part] : [part]))}
@@ -54,9 +58,12 @@ export function ExpenseRow({ expense, names, shopOf, noteOf = () => '', onEdit, 
       extra={<SharedPartsNote expense={expense} />}
       amountNode={<PartAmount expense={expense} className="text-[var(--color-text-soft)]" />}
       before={
-        <button onClick={() => onEdit(expense)} className={`${iconButton} mr-1 hover:text-[var(--color-primary)]`} title="Edit expense" aria-label="Edit expense">
-          <Pencil size={13} />
-        </button>
+        <>
+          {photoPanel && <PhotoCountButton count={photoCount} open={photosOpen} onToggle={() => setPhotosOpen((v) => !v)} />}
+          <button onClick={() => onEdit(expense)} className={`${iconButton} mr-1 hover:text-[var(--color-primary)]`} title="Edit expense" aria-label="Edit expense">
+            <Pencil size={13} />
+          </button>
+        </>
       }
       actions={
         <button onClick={() => onDelete(expense)} className={`${iconButton} hover:text-red-400`} title="Delete expense" aria-label="Delete expense">
@@ -64,6 +71,13 @@ export function ExpenseRow({ expense, names, shopOf, noteOf = () => '', onEdit, 
         </button>
       }
     />
+  )
+  if (!photoPanel) return row
+  return (
+    <div className="border-t first:border-t-0 border-[var(--color-border)]">
+      {row}
+      {photosOpen && <div className="pb-2">{photoPanel}</div>}
+    </div>
   )
 }
 
@@ -95,8 +109,9 @@ export function IncomeRow({ entry, names, onEdit, onDelete }) {
 // its inline panel, shown under the button while open). `fullTotal`: the
 // whole purchase, when the group shows only a part of it. The expenses of
 // an order group (plan 9I) use the same line, with no trip: `icon`, `note`
-// ("(order discount −€3.23)") and `extra` (its own button).
-export function TripRow({ part, trip, shop, renderEntry, changePanel = null, fullTotal = null, icon: Icon = ShoppingCart, note = null, extra = null }) {
+// ("(order discount −€3.23)") and `extra` (its own button). `photoCount`,
+// `photoPanel`: its receipt photos (plan 9S, K312), as on PurchaseGroup.
+export function TripRow({ part, trip, shop, renderEntry, changePanel = null, photoCount = 0, photoPanel = null, fullTotal = null, icon: Icon = ShoppingCart, note = null, extra = null }) {
   const [open, setOpen] = useState(false)
   const [changing, setChanging] = useState(false)
   const date = trip?.trip_date ?? part.items[0].expense_date
@@ -111,6 +126,7 @@ export function TripRow({ part, trip, shop, renderEntry, changePanel = null, ful
             <span className="truncate">
               {shop?.name ?? 'Purchase'} · {dateLabel(date).slice(0, 5)} · {part.items.length} items
             </span>
+            {!open && <PhotoCount count={photoCount} />}
           </span>
           <span className="text-[10px] text-[var(--color-text-muted)] block truncate">
             {dateLabel(date)} · {payers.join(', ')}
@@ -127,7 +143,8 @@ export function TripRow({ part, trip, shop, renderEntry, changePanel = null, ful
       </button>
       {open && (
         <div className="pl-2 mb-1.5 border-l-2 border-[var(--color-border)]">
-          {part.items.map(renderEntry)}
+          {part.items.map((e) => renderEntry(e))}
+          {photoPanel}
           <div className="flex flex-wrap gap-x-4">
             {extra}
             {changePanel && <ChangePurchaseButton open={changing} onToggle={() => setChanging((v) => !v)} />}

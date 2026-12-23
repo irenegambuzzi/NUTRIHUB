@@ -260,10 +260,12 @@ describe('MONEY "It\'s another name of…" (K54)', () => {
   const tea = item('tea', 'Tea Tin', [], { category_id: 'beverages', current_stock: 1 })
   const row = (extra = {}) => ({ ...emptyRow(1), name: 'Darjeeling Tin', priceText: '4.5', categoryId: 'beverages', ...extra })
 
-  it('offered on a row added to HOME whose name is no item\'s, once 032 is known; never otherwise', () => {
-    expect(rowLine(row(), [tea], undefined, { namesReady: true })).toMatchObject({ canAttach: true, attached: null, isNew: true })
+  // Since plan 9S (K274) also while Add to HOME is off.
+  it('offered on a row whose name is no item\'s, once 032 is known; never otherwise', () => {
+    expect(rowLine(row({ addToHome: true }), [tea], undefined, { namesReady: true })).toMatchObject({ canAttach: true, attached: null, isNew: true })
+    expect(rowLine(row(), [tea], undefined, { namesReady: true })).toMatchObject({ canAttach: true, attached: null, home: false, isNew: false })
     expect(rowLine(row(), [tea])).toMatchObject({ canAttach: false })
-    expect(rowLine(row({ addToHome: false }), [tea], undefined, { namesReady: true })).toMatchObject({ canAttach: false })
+    expect(rowLine(row({ addToHome: false }), [tea], undefined, { namesReady: true })).toMatchObject({ canAttach: true })
     expect(rowLine(row({ name: 'Tea Tin' }), [tea], undefined, { namesReady: true })).toMatchObject({ canAttach: false })
   })
 
@@ -284,10 +286,11 @@ describe('MONEY "It\'s another name of…" (K54)', () => {
     expect(sent).toMatchObject({ add: 6, add_name: true, name_pack: { packaging_unit: 'box', quantity_per_pack: 6 } })
   })
 
-  it('never a group, a variant or a durable; "Not this item" (no item chosen) makes it a new item again', () => {
+  it('never a group, a variant or a durable; "Not this item" (no item chosen) makes it a new name again, off until Add to HOME is ticked (K274)', () => {
     const group = item('g', 'Teas', [], { is_group: true })
     expect(rowLine(row({ attachedTo: 'g' }), [tea, group], undefined, { namesReady: true }).attached).toBeNull()
-    expect(rowLine(row({ attachedTo: null }), [tea], undefined, { namesReady: true })).toMatchObject({ isNew: true, attached: null })
+    expect(rowLine(row({ attachedTo: null }), [tea], undefined, { namesReady: true })).toMatchObject({ home: false, attached: null })
+    expect(rowLine(row({ attachedTo: null, addToHome: true }), [tea], undefined, { namesReady: true })).toMatchObject({ isNew: true, attached: null })
   })
 })
 

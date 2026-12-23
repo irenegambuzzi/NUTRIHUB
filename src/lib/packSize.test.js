@@ -231,7 +231,7 @@ describe('MONEY "Add expense" (lib/moneyPurchase.js)', () => {
 
   it('no field with Add to HOME off, nor for a new item (it takes the line unit as its stock unit)', () => {
     expect(rowLine(row({ addToHome: false }), [cat]).pack).toBeNull()
-    expect(rowLine(row({ name: 'Brand new thing' }), [cat])).toMatchObject({ isNew: true, pack: null, add: 1 })
+    expect(rowLine(row({ name: 'Brand new thing', addToHome: true }), [cat])).toMatchObject({ isNew: true, pack: null, add: 1 })
   })
 })
 

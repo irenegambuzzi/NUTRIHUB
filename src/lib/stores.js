@@ -73,11 +73,13 @@ export const shopOrderStore = createTableStore({
   persist: 'shop_order',
 })
 
-// Receipt photos (supabase/013), newest day first; loaded with Receipts.
+// Receipt photos (supabase/013), newest day first; loaded with Receipts and
+// MONEY. Read in pages: there may be more than one request returns.
 export const receiptPhotoStore = createTableStore({
   name: 'receipt_photos',
   table: 'receipt_photos',
-  query: (q) => q.order('receipt_date', { ascending: false }),
+  query: (q) => q.order('receipt_date', { ascending: false }).order('id'),
+  paginate: true,
   compare: newestFirst('receipt_date'),
 })
 

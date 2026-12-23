@@ -45,6 +45,34 @@ export async function removeFiles(paths) {
   if (paths.length) must(await supabase.storage.from(BUCKET).remove(paths))
 }
 
+// Every file in the bucket: a Map of path → { size, createdAt } (`size` null
+// when Storage doesn't say). The table keeps no size, so it comes from here.
+// Files are in one folder per day, the day of the upload.
+const LIST_PAGE = 100
+const LIST_AT_ONCE = 8
+async function listFolder(folder) {
+  const all = []
+  for (;;) {
+    const page = must(await supabase.storage.from(BUCKET).list(folder, { limit: LIST_PAGE, offset: all.length, sortBy: { column: 'name', order: 'asc' } }))
+    all.push(...page)
+    if (page.length < LIST_PAGE) return all
+  }
+}
+export async function listFiles() {
+  const files = new Map()
+  const folders = (await listFolder('')).filter((entry) => !entry.id).map((entry) => entry.name)
+  for (let i = 0; i < folders.length; i += LIST_AT_ONCE) {
+    await Promise.all(
+      folders.slice(i, i + LIST_AT_ONCE).map(async (folder) => {
+        for (const file of await listFolder(folder)) {
+          if (file.id) files.set(`${folder}/${file.name}`, { size: Number.isFinite(file.metadata?.size) ? file.metadata.size : null, createdAt: file.created_at ?? null })
+        }
+      })
+    )
+  }
+  return files
+}
+
 // Viewing links for private files, reused until shortly before they expire.
 const links = new Map()
 export async function photoUrl(path) {

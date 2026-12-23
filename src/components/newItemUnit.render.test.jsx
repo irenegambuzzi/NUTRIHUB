@@ -323,6 +323,8 @@ describe('MONEY "+ Add expense": "Count it at home in" (K1–K4, K10)', () => {
     type('Name', 'Soft drink')
     type('Price', '3')
     type('Unit', 'pack')
+    // A new name starts with Add to HOME off (plan 9S, K274): ticked here.
+    fireEvent.click(screen.getByLabelText('Add to HOME'))
     type('Item category', 'beverages')
   }
   const save = () => fireEvent.click(screen.getByRole('button', { name: /Save purchase · €3\.00/ }))

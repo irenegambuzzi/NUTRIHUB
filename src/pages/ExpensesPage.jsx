@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ExpenseForm } from '../components/expenses/ExpenseForm'
-import { cardCount } from '../lib/trips'
+import { cardCount, photosStayText } from '../lib/trips'
 import { useItemNamesReady } from '../hooks/useItemNamesReady'
 import { PurchaseForm } from '../components/expenses/PurchaseForm'
 import { SelectExpenses } from '../components/expenses/MergeDialog'
@@ -12,6 +12,7 @@ import { BulkStoreDialog } from '../components/expenses/StoreDialogs'
 import { OrderGroupChangePanel, PurchaseChangePanel } from '../components/expenses/ChangePurchase'
 import { useFlow } from '../hooks/useFlow'
 import { ExpenseGroup, PurchaseGroup } from '../components/expenses/ExpenseGroup'
+import { PurchasePhotos } from '../components/expenses/PurchasePhotos'
 import { CategoryTotals } from '../components/expenses/CategoryTotals'
 import { IncomeSection } from '../components/expenses/IncomeSection'
 import { MoneySummary } from '../components/expenses/MoneySummary'
@@ -21,6 +22,7 @@ import { PeriodPicker } from '../components/expenses/PeriodPicker'
 import { useExpenses } from '../hooks/useExpenses'
 import { useExpensePartsReady } from '../hooks/useExpenseParts'
 import { useIncome } from '../hooks/useIncome'
+import { useReceiptPhotos } from '../hooks/useReceiptPhotos'
 import { useCategoryColors } from '../hooks/useCategoryColors'
 import { useShops } from '../hooks/useShops'
 import { incomeCategoryColorStore, orderStore, pantryStore, tripItemStore, tripStore } from '../lib/stores'
@@ -116,6 +118,24 @@ export function ExpensesPage() {
     const all = tripExpenses(trip.id)
     return <PurchaseChangePanel trip={trip} expenses={all} shopId={tripShopId(all, trip)} flowReady={flow.ready} onClose={close} />
   }
+  // The receipt photos of the purchases (plan 9S, K312), as SHOP → Receipts
+  // has them. A new one gets the purchase's day and id, so the purchase
+  // itself must be loaded for that.
+  const { photos, addPhoto, replacePhoto, deletePhoto } = useReceiptPhotos()
+  const photosByTrip = useMemo(() => {
+    const byTrip = new Map()
+    for (const photo of photos) if (photo.trip_id) byTrip.set(photo.trip_id, [...(byTrip.get(photo.trip_id) ?? []), photo])
+    return byTrip
+  }, [photos])
+  const photosOf = (tripId) => photosByTrip.get(tripId) ?? []
+  const photoProps = (tripId) => {
+    const trip = tripById.get(tripId)
+    if (!trip && !photosOf(tripId).length) return {}
+    return {
+      photoCount: photosOf(tripId).length,
+      photoPanel: <PurchasePhotos photos={photosOf(tripId)} addPhoto={trip ? (file) => addPhoto(file, trip.trip_date, trip.id) : null} replacePhoto={replacePhoto} deletePhoto={deletePhoto} />,
+    }
+  }
   const groupPanel = (groupId) => (close) => <OrderGroupChangePanel groupId={groupId} onClose={close} />
 
   // An expense of a purchase: deleting it alone would leave the rest of
@@ -135,7 +155,7 @@ export function ExpensesPage() {
         first: { value: 'reopen', label: 'Reopen purchase', hint: 'Undoes its stock, history and expenses; the items go back to the cart.' },
       },
       money: {
-        message: `${name} is part of a purchase entered in MONEY. Deleting only the expense leaves the rest of the purchase (and its HOME stock) as it is.`,
+        message: `${name} is part of a purchase entered in MONEY. Deleting only the expense leaves the rest of the purchase (and its HOME stock) as it is.${photosStayText(photosOf(expense.trip_id))}`,
         first: { value: 'undo', label: 'Undo the whole purchase', hint: 'Deletes all its expenses and takes back the stock it added to HOME.' },
       },
       merged: {
@@ -167,10 +187,10 @@ export function ExpensesPage() {
     const all = tripExpenses(trip.id)
     // Reopen counts the SHOP cards that go back to the cart (K96).
     const own = tripLines.filter((l) => l.trip_id === trip.id)
-    return askUndoPurchase(trip, { count: all.length, ...(own.length ? { cards: cardCount(own) + all.filter((e) => e.merged_at).length } : {}), total: purchasePart(all, all).fullTotal })
+    return askUndoPurchase(trip, { count: all.length, ...(own.length ? { cards: cardCount(own) + all.filter((e) => e.merged_at).length } : {}), total: purchasePart(all, all).fullTotal, photos: photosOf(trip.id) })
   }
 
-  const renderExpense = (e) => <ExpenseRow key={e.id} expense={e} names={namesOf} shopOf={shopOf} noteOf={discountNote} onEdit={editExpense} onDelete={removeExpense} />
+  const renderExpense = (e, extra = {}) => <ExpenseRow key={e.id} expense={e} names={namesOf} shopOf={shopOf} noteOf={discountNote} onEdit={editExpense} onDelete={removeExpense} {...extra} />
 
   // The period on screen (plan 9O K159–K161): a pill and its range.
   const [view, setView] = useState(() => defaultView('month'))
@@ -396,6 +416,7 @@ export function ExpensesPage() {
           onEdit={editExpense}
           onDelete={removeExpense}
           changePanel={purchasePanel(trip)}
+          {...photoProps(g.tripId)}
           onUndo={undoPurchase}
           onSplitMerged={(t) => splitPurchase(t.id)}
         />
@@ -538,7 +559,7 @@ export function ExpensesPage() {
                     ? (items) =>
                         bundleTrips(items, orderGroupOf).map((part) =>
                           part.entry ? (
-                            renderExpense(part.entry)
+                            renderExpense(part.entry, part.entry.trip_id ? photoProps(part.entry.trip_id) : {})
                           ) : part.orderGroupId ? (
                             <TripRow
                               key={part.key}
@@ -561,6 +582,7 @@ export function ExpensesPage() {
                               fullTotal={purchasePart(part.items, tripExpenses(part.tripId)).fullTotal}
                               renderEntry={renderExpense}
                               changePanel={purchasePanel(tripOf(part.tripId, part.items))}
+                              {...photoProps(part.tripId)}
                             />
                           )
                         )

@@ -8,9 +8,13 @@ import { cn } from '../../lib/cn'
 import { money } from '../../lib/pricing'
 import { STATUS_STYLES } from '../../lib/inventoryStyles'
 
+const boughtText = (bought, durables) => (durables > 0 ? `bought ${money(bought)} + durables ${money(durables)} = ${money(bought + durables)}` : `bought ${money(bought)}`)
+
 // Budget limit for the whole list (stored in budget_settings), with the
-// total split by who pays.
-export function BudgetCard({ budget, listTotal, boughtTotal, payerTotals, overBudget, unpricedCount, unknownTotalCount, onSave }) {
+// total split by who pays. What is in the cart is "bought"; durables in the
+// cart (`durablesBought`) never count for the budget, but are named next to
+// it, so the sum is the same as "In the cart" in Shop mode (plan 9S, K311).
+export function BudgetCard({ budget, listTotal, boughtTotal, durablesBought = 0, payerTotals, overBudget, unpricedCount, unknownTotalCount, onSave }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const pct = budget ? Math.min(listTotal / budget, 1) : 0
@@ -63,7 +67,7 @@ export function BudgetCard({ budget, listTotal, boughtTotal, payerTotals, overBu
           <div className="flex items-baseline justify-between text-xs">
             <span className="text-[var(--color-text-soft)]">
               List total <b className="font-mono text-[var(--color-text)]">{money(listTotal)}</b>
-              {boughtTotal > 0 && <span className="text-[var(--color-text-muted)]"> · bought {money(boughtTotal)}</span>}
+              {(boughtTotal > 0 || durablesBought > 0) && <span className="text-[var(--color-text-muted)]"> · {boughtText(boughtTotal, durablesBought)}</span>}
             </span>
             <span className="text-[var(--color-text-muted)]">{budget ? `of ${money(budget)}` : 'No budget limit'}</span>
           </div>

@@ -409,10 +409,10 @@ describe('the MONEY "Add expense" row: HOME chip, budget auto-fill, lock', () =>
     if (locked) expect(row.addToHome).toBe(false)
   })
 
-  it('a consumable with a HOME category is added to HOME; Work Printer Ink too (Work is a purpose, not a durable)', () => {
-    expect(moneyRow('Work Printer Ink').addToHome).toBe(true)
-    expect(moneyRow('Glass Cleaner').addToHome).toBe(true)
-    expect(moneyRow('Contact Lenses').addToHome).toBe(true)
+  it('a consumable with a HOME category can be added to HOME (ticked: a new name starts off, K274); Work Printer Ink too (Work is a purpose, not a durable)', () => {
+    expect(moneyRow('Work Printer Ink', AFTER, { addToHome: true }).addToHome).toBe(true)
+    expect(moneyRow('Glass Cleaner', AFTER, { addToHome: true }).addToHome).toBe(true)
+    expect(moneyRow('Contact Lenses', AFTER, { addToHome: true }).addToHome).toBe(true)
   })
 
   it('the locked note names the HOME sub-category, or the budget category when the lock comes from MONEY', () => {
@@ -424,8 +424,8 @@ describe('the MONEY "Add expense" row: HOME chip, budget auto-fill, lock', () =>
   it('before 026 nothing crashes and the appliances default still books by the same name', () => {
     expect(moneyRow('Laptop', BEFORE)).toMatchObject({ home: 'Home & Appliances › Electronics & Work Equipment', money: 'Home & Appliances › Electronics & Work Equipment', locked: true })
     expect(moneyRow('bra', BEFORE)).toMatchObject({ home: 'Home & Appliances', locked: true })
-    expect(moneyRow('Work Printer Ink', BEFORE)).toMatchObject({ home: 'Household Supplies › Stationery', money: 'Groceries', locked: false, addToHome: true })
-    expect(moneyRow('Milk', BEFORE)).toMatchObject({ home: 'Dairy & Eggs › Milk & Cream', money: 'Groceries', locked: false, addToHome: true })
+    expect(moneyRow('Work Printer Ink', BEFORE, { addToHome: true })).toMatchObject({ home: 'Household Supplies › Stationery', money: 'Groceries', locked: false, addToHome: true })
+    expect(moneyRow('Milk', BEFORE, { addToHome: true })).toMatchObject({ home: 'Dairy & Eggs › Milk & Cream', money: 'Groceries', locked: false, addToHome: true })
   })
 })
 
@@ -594,7 +594,7 @@ describe('round 9F follow-up: Zidane\'s answers to the 14 doubt words (25/10)', 
     expect(moneyRow('Office Chair')).toMatchObject({ home: 'Durables › Furniture', money: 'Work', locked: true })
     expect(moneyRow('Adapter')).toMatchObject({ home: 'Durables › Electronics', locked: true })
     expect(moneyRow('Palloncini')).toMatchObject({ home: 'Durables › Gifts & Party', money: 'Shopping › Gifts', locked: true })
-    expect(moneyRow('Lampu LED')).toMatchObject({ home: 'Household Supplies › Batteries & Bulbs', locked: false, addToHome: true })
+    expect(moneyRow('Lampu LED', AFTER, { addToHome: true })).toMatchObject({ home: 'Household Supplies › Batteries & Bulbs', locked: false, addToHome: true })
   })
 
   it('the 253 live names: still none durable', () => {
@@ -621,10 +621,10 @@ describe('round 9F, second follow-up: decisions 14a and 14b (25/10)', () => {
 
     it('a row with a HOME category still follows the mapping with Add to HOME on; off, the name decides', () => {
       // "Tigota" is a Beauty & Perfume shop word; the HOME category Toiletries is mapped to Personal Care › Toiletries.
-      expect(moneyRow('Tigota shampoo')).toMatchObject({ home: 'Toiletries › Shampoo & Conditioner', money: 'Personal Care › Toiletries', addToHome: true })
+      expect(moneyRow('Tigota shampoo', AFTER, { addToHome: true })).toMatchObject({ home: 'Toiletries › Shampoo & Conditioner', money: 'Personal Care › Toiletries', addToHome: true })
       expect(moneyRow('Tigota shampoo', AFTER, { addToHome: false })).toMatchObject({ money: 'Personal Care › Beauty & Perfume', addToHome: false })
       // The purpose word still comes first.
-      expect(moneyRow('Work Printer Ink')).toMatchObject({ money: 'Work', addToHome: true })
+      expect(moneyRow('Work Printer Ink', AFTER, { addToHome: true })).toMatchObject({ money: 'Work', addToHome: true })
     })
 
     it('a budget picked by hand always wins', () => {
@@ -657,10 +657,10 @@ describe('round 9F, second follow-up: decisions 14a and 14b (25/10)', () => {
     })
 
     it('Pharmacy and Toiletries items are not locked', () => {
-      expect(moneyRow('Tachipirina')).toMatchObject({ money: 'Health › Pharmacy', locked: false, addToHome: true })
+      expect(moneyRow('Tachipirina', AFTER, { addToHome: true })).toMatchObject({ money: 'Health › Pharmacy', locked: false, addToHome: true })
       expect(moneyRow('Farmacia', AFTER, { addToHome: true })).toMatchObject({ home: '—', money: 'Health › Pharmacy', locked: false, addToHome: true })
-      expect(moneyRow('Dentifricio')).toMatchObject({ home: 'Toiletries › Oral Care', money: 'Personal Care › Toiletries', locked: false, addToHome: true })
-      expect(moneyRow('Shampoo')).toMatchObject({ money: 'Personal Care › Toiletries', locked: false, addToHome: true })
+      expect(moneyRow('Dentifricio', AFTER, { addToHome: true })).toMatchObject({ home: 'Toiletries › Oral Care', money: 'Personal Care › Toiletries', locked: false, addToHome: true })
+      expect(moneyRow('Shampoo', AFTER, { addToHome: true })).toMatchObject({ money: 'Personal Care › Toiletries', locked: false, addToHome: true })
     })
 
     it('every listed id is a service (a main with all its subs, also one made later); the others are not', () => {

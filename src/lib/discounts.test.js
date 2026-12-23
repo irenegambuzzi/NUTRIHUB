@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyDiscount,
+  correctedLine,
   couponFields,
   couponText,
   discountLabel,
@@ -262,5 +263,43 @@ describe('the live preview of a line being typed (same words as the saved purcha
     expect(linePreview(priceLines([item(10, 'amount', '25')]).lines[0])).toBe('')
     expect(linePreview(priceLines([item(NaN, 'percent', '10')]).lines[0])).toBe('')
     expect(linePreview(null)).toBe('')
+  })
+})
+
+describe('a saved line whose paid amount is corrected (plan 9S, K266)', () => {
+  // "Normal price − own discount − part of the coupon = paid", to the cent.
+  const paidOf = (l) => Math.round((applyDiscount(l.list_total, l.item_discount_kind ? { kind: l.item_discount_kind, value: l.item_discount_value } : null) - (l.coupon_share ?? 0)) * 100) / 100
+  const line = (extra) => ({ line_total: 5, list_total: 5, item_discount_kind: null, item_discount_value: null, coupon_share: null, ...extra })
+  const corrected = (l, paid) => ({ ...l, ...correctedLine(l, paid) })
+
+  it('no discount: the normal price is the new amount', () => {
+    expect(correctedLine(line(), 7.35)).toEqual({ line_total: 7.35, list_total: 7.35 })
+  })
+  it('a part of the coupon stays: the normal price is the new amount + that part', () => {
+    expect(correctedLine(line({ list_total: 6, coupon_share: 1 }), 7)).toEqual({ line_total: 7, list_total: 8 })
+  })
+  it('a discount in €: added back; with a coupon too', () => {
+    expect(correctedLine(line({ list_total: 7, item_discount_kind: 'amount', item_discount_value: 2 }), 6.5)).toEqual({ line_total: 6.5, list_total: 8.5 })
+    expect(correctedLine(line({ list_total: 8, item_discount_kind: 'amount', item_discount_value: 2, coupon_share: 1 }), 6.5)).toEqual({ line_total: 6.5, list_total: 9.5 })
+  })
+  it('a discount in %: always a normal price that gives the amount exactly, for every percentage and amount', () => {
+    for (const value of [1, 5, 12.5, 30, 33.33, 50, 75, 99]) {
+      for (let cents = 1; cents < 1500; cents += 7) {
+        const l = corrected(line({ item_discount_kind: 'percent', item_discount_value: value }), cents / 100)
+        expect([value, cents, paidOf(l)]).toEqual([value, cents, cents / 100])
+        expect(l.item_discount_value).toBe(value)
+      }
+    }
+  })
+  it('a discount in % and a part of the coupon together', () => {
+    const l = corrected(line({ line_total: 6, list_total: 10, item_discount_kind: 'percent', item_discount_value: 30, coupon_share: 1 }), 8.33)
+    expect(l.coupon_share).toBe(1)
+    expect(paidOf(l)).toBe(8.33)
+  })
+  it('100 % can not give an amount paid: that discount goes', () => {
+    expect(correctedLine(line({ line_total: 0, item_discount_kind: 'percent', item_discount_value: 100 }), 3)).toEqual({ line_total: 3, list_total: 3, item_discount_kind: null, item_discount_value: null })
+  })
+  it('an old line without a normal price stays without one', () => {
+    expect(correctedLine(line({ list_total: null }), 4)).toEqual({ line_total: 4 })
   })
 })

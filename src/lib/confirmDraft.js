@@ -2,7 +2,7 @@ import { normalizeUnit } from './units'
 import { hasPackField } from './packSize'
 import { isPackageUnit } from './newItemUnit'
 import { moneyText } from './decimal'
-import { lineDiscount } from './discounts'
+import { applyDiscount, couponTotal, lineDiscount, round2 } from './discounts'
 import { lineTotal } from './pricing'
 
 // The draft of SHOP "Confirm purchase" (plan 9Q, K304 B): everything typed
@@ -169,6 +169,21 @@ function perPackage(line) {
   return Math.abs(per * quantity - added) < 1e-9 ? text(per) : null
 }
 
+// The coupon to type again: { kind, text } or null. One in % that no longer
+// gives what this purchase took off (a line's price was corrected after it
+// was saved, plan 9S K266: the parts of the coupon stay) comes back in €, so
+// the total is the same to the cent.
+function couponToType(trip, lines) {
+  if (!(Number(trip?.coupon_value) > 0) || !trip.coupon_kind) return null
+  const coupon = { kind: trip.coupon_kind, value: Number(trip.coupon_value) }
+  const taken = round2(Number(trip.coupon_total) || 0)
+  if (coupon.kind === 'percent' && taken > 0 && lines.every((l) => l.list_total != null)) {
+    const costs = lines.map((l) => applyDiscount(Number(l.list_total), lineDiscount(l)))
+    if (couponTotal(costs, coupon) !== taken) return { kind: 'amount', text: moneyText(taken) }
+  }
+  return { kind: coupon.kind, text: text(coupon.value) }
+}
+
 // What the draft is filled with after a Reopen: { trip, cards, prices }.
 //   trip    [[field, value]] — date, shop, coupon, photo:<id>
 //   cards   [{ cardId, fields: [[key, value]] }], in receipt order
@@ -236,7 +251,7 @@ export function draftOfPurchase({ trip, lines, photoIds = [], cards, pantry, new
     })
     return { cardId, fields }
   })
-  const coupon = Number(trip?.coupon_value) > 0 && trip.coupon_kind ? { kind: trip.coupon_kind, text: text(trip.coupon_value) } : null
+  const coupon = couponToType(trip, lines)
   return {
     trip: [
       ...(trip?.trip_date ? [['date', { iso: trip.trip_date }]] : []),

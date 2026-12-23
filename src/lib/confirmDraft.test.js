@@ -143,3 +143,18 @@ describe('the texts', () => {
   })
   it('a line has its own keys', () => expect(lineKey('c', 'l', 'name').startsWith(linePrefix('c', 'l'))).toBe(true))
 })
+
+describe('the coupon after a price was corrected (plan 9S, K266)', () => {
+  const card = (id) => ({ id, name: id, quantity: 1, unit: 'pcs', price: 1, price_qty: 1, price_unit: 'pcs' })
+  const line = (id, list, share) => ({ id: `l-${id}`, position: 1, name: id, quantity: 1, unit: 'pcs', grocery_item_id: id, grocery_snapshot: { id }, list_total: list, line_total: Math.round((list - share) * 100) / 100, coupon_share: share, stock_added: 1 })
+  const coupon = (lines, total = 2) => {
+    const trip = { trip_date: '2026-11-07', coupon_kind: 'percent', coupon_value: 10, coupon_total: total }
+    return new Map(draftOfPurchase({ trip, lines, cards: ['a', 'b'].map(card), pantry: [], newId: () => 'x' }).trip).get('coupon')
+  }
+  it('10 % that still gives what was taken off comes back as 10 %', () => {
+    expect(coupon([line('a', 10, 1), line('b', 10, 1)])).toEqual({ kind: 'percent', text: '10' })
+  })
+  it('one that does not any more comes back in €, so the total is the same', () => {
+    expect(coupon([line('a', 15, 1), line('b', 10, 1)])).toEqual({ kind: 'amount', text: '2.00' })
+  })
+})

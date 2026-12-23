@@ -2,6 +2,7 @@ import { NoCategoryLabel } from '../ui/NoCategoryLabel'
 import { useState } from 'react'
 import { ChevronDown, Pencil, RotateCcw, ShoppingCart, Split, Trash2 } from 'lucide-react'
 import { ChangePurchaseButton } from './ChangePurchase'
+import { PhotoCount } from './PurchasePhotos'
 import { PAID_BY_OPTIONS } from '../../data/constants'
 import { parseLocalDate } from '../../lib/week'
 import { ShopTag } from '../ui/ShopIcon'
@@ -152,6 +153,9 @@ const shortDate = (date) => parseLocalDate(date).toLocaleDateString('en-GB')
 //   changePanel(close) → the inline panel of "Change purchase ▾"
 //                (components/expenses/ChangePurchase.jsx), shown under the
 //                buttons while open; no button without it
+//   photoCount, photoPanel → its receipt photos (plan 9S, K312): a small
+//                camera with their number while closed, the panel
+//                (PurchasePhotos.jsx) when opened; an order group has none
 //   onUndo(trip, items) → Reopen / Undo purchase / Split
 //   onSplitMerged(trip) → only the merged expenses out (SHOP/MONEY purchase)
 // The expenses of an order group (plan 9I) use the same row, with no trip:
@@ -174,6 +178,8 @@ export function PurchaseGroup({
   changePanel = null,
   onUndo = null,
   onSplitMerged = null,
+  photoCount = 0,
+  photoPanel = null,
   icon: Icon = ShoppingCart,
   note = null,
   noteOf = null,
@@ -206,6 +212,7 @@ export function PurchaseGroup({
               <span className="truncate ml-0.5">
                 {items.length} item{items.length === 1 ? '' : 's'} · {payers.join(', ')}
               </span>
+              {!open && <PhotoCount count={photoCount} />}
             </span>
           </div>
         </div>
@@ -281,6 +288,7 @@ export function PurchaseGroup({
               })}
             </div>
           ))}
+          {photoPanel}
           <div className="mt-2 flex flex-wrap gap-x-4">
             {extra}
             {changePanel && <ChangePurchaseButton open={changing} onToggle={() => setChanging((v) => !v)} />}

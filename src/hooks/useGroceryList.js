@@ -85,6 +85,8 @@ export function useGroceryList() {
   const listTotal = groceryItems.reduce((sum, i) => sum + costOf(i), 0)
   // What's in the cart counts as bought for the budget.
   const boughtTotal = groceryItems.filter((i) => i.in_cart).reduce((sum, i) => sum + costOf(i), 0)
+  // Durables in the cart: only told next to it, never in the budget (K311).
+  const durablesBought = durableItems.filter((i) => i.in_cart).reduce((sum, i) => sum + costOf(i), 0)
   // Per account (plan 9P K225), plus "No payer yet" for the cards not
   // chosen yet ('shared' or empty), shown only when above €0.00.
   const payerTotals = payerTotalsOf(groceryItems, costOf)
@@ -138,6 +140,7 @@ export function useGroceryList() {
     durableItems,
     listTotal,
     boughtTotal,
+    durablesBought,
     payerTotals,
     unpricedCount,
     unknownTotalCount,

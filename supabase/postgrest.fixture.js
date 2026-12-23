@@ -28,6 +28,7 @@ export function postgrest({ db, before = async () => undefined, after = async ()
       ilike: (c, v) => add(c, 'ilike', v),
       lt: (c, v) => add(c, '<', v),
       lte: (c, v) => add(c, '<=', v),
+      gt: (c, v) => add(c, '>', v),
       gte: (c, v) => add(c, '>=', v),
       in: (c, list) => add(c, 'in', list),
       is: (c, v) => add(c, `is ${asText(v)}`),

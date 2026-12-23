@@ -10,7 +10,7 @@ import { money } from '../lib/pricing'
 import { allExpenseStores, groceryStore, shopStore, tripItemStore, tripStore } from '../lib/stores'
 import { shopsAvailable } from '../lib/shops'
 import { refreshStartedStores } from '../lib/tableStore'
-import { purchaseUndo } from '../lib/trips'
+import { photosStayText, purchaseUndo } from '../lib/trips'
 import { reopenNotes } from '../lib/reopenUnits'
 import { splitPurchase } from './useMerge'
 import { cardIdOfLine, cardsOfPurchase, draftOfPurchase, keptText, newestInCart, retypeText } from '../lib/confirmDraft'
@@ -55,13 +55,13 @@ export async function reopenTrip(tripId, note = null, source = 'shop') {
   let seen = null
   const result = await attempt(
     async () => {
-      seen = { ...(await readPurchaseItems(tripId)), typed: source === 'shop' ? await readTyped(tripId) : null }
+      seen = { ...(await readPurchaseItems(tripId)), typed: source === 'shop' ? await readTyped(tripId) : null, photosStay: source === 'money' ? await readPhotosStay(tripId) : '' }
       return must(await supabase.rpc('reopen_shopping_trip', { trip_id: tripId }))
     },
     { onFail: reloadAll }
   )
   if (!result.error) {
-    const done = source === 'money' ? 'Purchase undone — its expenses are deleted and HOME stock is back as before.' : 'Purchase reopened — the items are back in the cart.'
+    const done = source === 'money' ? `Purchase undone — its expenses are deleted and HOME stock is back as before.${seen.photosStay}` : 'Purchase reopened — the items are back in the cart.'
     await confirmDraft.whileFilling(async () => {
       await followUp('the cart', () => showCardsOf(seen.lines))
       showToast({ message: note ? `${done} ${note}` : done })
@@ -92,6 +92,17 @@ async function readTyped(tripId) {
   const trip = must(await supabase.from('shopping_trips').select('*').eq('id', tripId).maybeSingle())
   const photos = must(await supabase.from('receipt_photos').select('id').eq('trip_id', tripId))
   return { trip, photoIds: photos.map((p) => p.id) }
+}
+
+// " Its receipt photo stays …" for a MONEY purchase that has photos: undoing
+// it never deletes them. Only told, so a failed read says nothing.
+async function readPhotosStay(tripId) {
+  try {
+    return photosStayText(must(await supabase.from('receipt_photos').select('receipt_date').eq('trip_id', tripId)))
+  } catch (error) {
+    console.error(error)
+    return ''
+  }
 }
 
 // After the Reopen of a SHOP purchase: the order of its cards, then its
@@ -198,14 +209,15 @@ async function notesAfterReopen(seen) {
 // expenses, never deleted). `count` / `total`: what it holds now; `gone`:
 // the parts already deleted by hand (goneSummary). `cards`: how many SHOP
 // cards go back to the cart (plan 9N, K96: name lines of one card are one
-// card; `count` when not known).
-export async function askUndoPurchase(trip, { count, total, gone = null, cards = count }) {
+// card; `count` when not known). `photos`: its receipt photos, which stay in
+// Receipts after Undo purchase and Split.
+export async function askUndoPurchase(trip, { count, total, gone = null, cards = count, photos = [] }) {
   const { kind } = purchaseUndo(trip.source)
   const things = `${count} item${count === 1 ? '' : 's'} (${money(total)})`
   if (kind === 'split') {
     const ok = await confirmDialog({
       title: 'Split this purchase?',
-      message: `Its ${count} expense${count === 1 ? '' : 's'} (${money(total)}) become single expenses again, each with the store it had before. Nothing is deleted.`,
+      message: `Its ${count} expense${count === 1 ? '' : 's'} (${money(total)}) become single expenses again, each with the store it had before. Nothing is deleted.${photosStayText(photos)}`,
       confirmLabel: 'Split',
     })
     return ok ? splitPurchase(trip.id) : null
@@ -213,7 +225,7 @@ export async function askUndoPurchase(trip, { count, total, gone = null, cards =
   if (kind === 'undo') {
     const ok = await confirmDialog({
       title: 'Undo this purchase?',
-      message: `The expenses of its ${things} are deleted, and the stock it added to HOME is taken back (an item it created is removed again, unless it also got stock or an order from elsewhere). Expenses merged into it stay, as single expenses.${gone ? ` ${gone}` : ''}`,
+      message: `The expenses of its ${things} are deleted, and the stock it added to HOME is taken back (an item it created is removed again, unless it also got stock or an order from elsewhere). Expenses merged into it stay, as single expenses.${photosStayText(photos)}${gone ? ` ${gone}` : ''}`,
       confirmLabel: 'Undo purchase',
     })
     return ok ? reopenTrip(trip.id, gone, 'money') : null
@@ -232,8 +244,21 @@ export async function askUndoPurchase(trip, { count, total, gone = null, cards =
 // made once per form, so pressing Save again can't save it twice. Then
 // "Undo" for a few seconds (= reopen). `restocked`: the HOME items whose
 // stock goes up, to update their SHOP entries afterwards.
-export async function recordMoneyPurchase({ payload, restocked = [] }) {
-  const result = await attempt(async () => must(await supabase.rpc('confirm_shopping_trip', { payload })), { retry: false, onFail: reloadAll })
+// `afterFailure`: Save failed before in this form, and that try may have
+// been saved after all (the answer was lost). The form may have been one
+// plain expense then (a photo added since makes it a purchase): that expense
+// goes first, so nothing is there twice. And a purchase that was already
+// saved is returned as it is, so photos added since are linked here.
+export async function recordMoneyPurchase({ payload, restocked = [], afterFailure = false }) {
+  const result = await attempt(
+    async () => {
+      if (afterFailure) must(await supabase.from('expenses').delete().eq('id', payload.id).is('trip_id', null))
+      const saved = must(await supabase.rpc('confirm_shopping_trip', { payload }))
+      if (afterFailure && payload.photo_ids.length) must(await supabase.from('receipt_photos').update({ trip_id: payload.id, receipt_date: payload.trip_date }).in('id', payload.photo_ids).is('trip_id', null))
+      return saved
+    },
+    { retry: false, onFail: reloadAll }
+  )
   if (result.error) return result
   const count = payload.items.length
   showToast({

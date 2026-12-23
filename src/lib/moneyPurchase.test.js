@@ -17,6 +17,7 @@ const {
   rowLine,
   rowProblem,
   savesAsPlainExpense,
+  similarAsk,
 } = await import('./moneyPurchase')
 
 const row = (patch) => ({ ...emptyRow(1), ...patch })
@@ -39,11 +40,15 @@ const ctx = {
 }
 
 describe('Add to HOME', () => {
-  it('is on by default with a HOME category, off without one, and can be switched off', () => {
-    expect(addsToHome(row({ categoryId: 'dairy' }))).toBe(true)
-    expect(addsToHome(row({ categoryId: '' }))).toBe(false)
-    expect(addsToHome(row({ categoryId: 'dairy', addToHome: false }))).toBe(false)
-    expect(addsToHome(row({ categoryId: '', addToHome: true }))).toBe(true)
+  // Plan 9S, K274 (was: on by default with a HOME category).
+  it('is on by default only for a name that is in HOME, off for a new one also with a HOME category; a choice by hand wins', () => {
+    const c = { ...ctx, pantryItems: pantry }
+    expect(addsToHome(row({ name: 'Milk', categoryId: 'dairy' }), c)).toBe(true)
+    expect(addsToHome(row({ name: 'Milk', categoryId: '' }), c)).toBe(true)
+    expect(addsToHome(row({ name: 'Brie', categoryId: 'dairy' }), c)).toBe(false)
+    expect(addsToHome(row({ name: '', categoryId: 'dairy' }), c)).toBe(false)
+    expect(addsToHome(row({ name: 'Milk', categoryId: 'dairy', addToHome: false }), c)).toBe(false)
+    expect(addsToHome(row({ name: 'Brie', categoryId: '', addToHome: true }), c)).toBe(true)
   })
 
   it('is always off for Home & Appliances (no stock), whatever is chosen', () => {
@@ -69,9 +74,11 @@ describe('round 9F: the durable lock', () => {
     const byBudget = row({ name: 'Sandali', priceText: '20', categoryId: 'dairy', budgetId: 'shoes', budgetTouched: true })
     expect(rowLine(byBudget, pantry, c)).toMatchObject({ home: false, lock: { source: 'money', name: 'Footwear' } })
     expect(homeNote(rowLine(byBudget, pantry, c))).toBe('Durable item (Footwear) — expense only, never in HOME stock.')
-    // Both consumable: unlocked, and Add to HOME is back to its default (on).
-    expect(rowLine({ ...byBudget, budgetId: 'groceries' }, pantry, c)).toMatchObject({ home: true, lock: null })
-    expect(rowLine({ ...sandals, categoryId: 'dairy', subcategoryId: '' }, pantry, c)).toMatchObject({ home: true, lock: null })
+    // Both consumable: unlocked, and Add to HOME is back to its default (off for
+    // a new name, K274) or to the choice made by hand.
+    expect(rowLine({ ...byBudget, budgetId: 'groceries' }, pantry, c)).toMatchObject({ home: false, lock: null })
+    expect(rowLine({ ...byBudget, budgetId: 'groceries', addToHome: true }, pantry, c)).toMatchObject({ home: true, lock: null })
+    expect(rowLine({ ...sandals, categoryId: 'dairy', subcategoryId: '', addToHome: true }, pantry, c)).toMatchObject({ home: true, lock: null })
     // An auto-filled durable budget locks too, while Add to HOME is off.
     expect(rowLine(row({ name: 'Zara', priceText: '30', autoBudgetId: 'shoes' }), pantry, c).lock).toEqual({ source: 'money', kind: 'durable', name: 'Footwear' })
   })
@@ -85,12 +92,12 @@ describe('round 9F: the durable lock', () => {
   })
 
   it('a purpose budget (Work) is filled in even with Add to HOME on, and does not lock; a pick by hand still wins', () => {
-    const ink = row({ name: 'Work Printer Ink', priceText: '9', categoryId: 'dairy', autoBudgetId: WORK })
+    const ink = row({ name: 'Work Printer Ink', priceText: '9', categoryId: 'dairy', autoBudgetId: WORK, addToHome: true })
     expect(budgetOf(ink, c)).toBe(WORK)
     expect(rowLine(ink, pantry, c)).toMatchObject({ home: true, lock: null })
     expect(budgetOf({ ...ink, budgetId: 'groceries', budgetTouched: true }, c)).toBe('groceries')
     // Not a purpose: with Add to HOME on the mapping decides, as before.
-    expect(budgetOf(row({ name: 'Cat food', categoryId: 'pet', autoBudgetId: 'groceries' }), c)).toBe('pets')
+    expect(budgetOf(row({ name: 'Cat food', categoryId: 'pet', autoBudgetId: 'groceries', addToHome: true }), c)).toBe('pets')
   })
 })
 
@@ -134,7 +141,7 @@ describe('which HOME item a row is', () => {
     expect(tuc).not.toHaveProperty('variants')
     expect(tuc).not.toHaveProperty('needsVariant')
     expect(homeNote(tuc)).toBe('Adds to "Tuc" in HOME (+1 pack).')
-    const chips = rowLine(row({ name: 'Chips', priceText: '1.99', unit: 'pack', categoryId: 'snacks' }), pantry)
+    const chips = rowLine(row({ name: 'Chips', priceText: '1.99', unit: 'pack', categoryId: 'snacks', addToHome: true }), pantry)
     expect(chips).toMatchObject({ target: null, isNew: true })
     expect(rowProblem(chips)).toBe('')
     expect(homeNote(chips)).toBe('New in HOME (shown as New Item).')
@@ -143,9 +150,9 @@ describe('which HOME item a row is', () => {
   })
 
   it('a new item: made in HOME with 1× and Min (Min 0 while 1× is on)', () => {
-    const line = rowLine(row({ name: 'Balloons', priceText: '3', categoryId: 'misc', minText: '2' }), pantry)
+    const line = rowLine(row({ name: 'Balloons', priceText: '3', categoryId: 'misc', minText: '2', addToHome: true }), pantry)
     expect(line).toMatchObject({ isNew: true, add: 1, minStock: 2 })
-    expect(rowLine(row({ name: 'Balloons', priceText: '3', categoryId: 'misc', minText: '2', oneTime: true }), pantry).minStock).toBe(0)
+    expect(rowLine(row({ name: 'Balloons', priceText: '3', categoryId: 'misc', minText: '2', oneTime: true, addToHome: true }), pantry).minStock).toBe(0)
     expect(rowProblem(rowLine(row({ name: 'Balloons', priceText: '3', addToHome: true }), pantry))).toBe('Pick a HOME item category, or turn Add to HOME off.')
   })
 })
@@ -205,7 +212,7 @@ describe('the budget category of a row', () => {
     expect(budgetOf(row({ name: '', autoBudgetId: '' }), ctx)).toBe('')
   })
   it('round 6C2: with Add to HOME on the mapping decides, as before', () => {
-    expect(budgetOf(row({ name: 'Cat food', categoryId: 'pet', autoBudgetId: 'groceries' }), ctx)).toBe('pets')
+    expect(budgetOf(row({ name: 'Cat food', categoryId: 'pet', autoBudgetId: 'groceries', addToHome: true }), ctx)).toBe('pets')
   })
 })
 
@@ -214,12 +221,12 @@ describe('the payload for confirm_shopping_trip', () => {
     const lines = [
       rowLine(row({ name: 'Cat food', priceText: '20', categoryId: 'pet', addToHome: false }), pantry),
       rowLine(row({ name: 'Milk', priceText: '2,40', quantityText: '2', unit: 'btl', categoryId: 'dairy' }), pantry),
-      rowLine(row({ name: 'Balloons', priceText: '3', categoryId: 'misc', oneTime: true }), pantry),
+      rowLine(row({ name: 'Balloons', priceText: '3', categoryId: 'misc', oneTime: true, addToHome: true }), pantry),
     ]
     const payload = moneyPurchasePayload({ id: 'trip-1', date: '2026-10-14', at: 'now', shopId: 'conad', paidBy: 'irene', lines, budgetFor: (l) => budgetOf(l.row, ctx) })
     expect(payload).toMatchObject({ id: 'trip-1', source: 'money', trip_date: '2026-10-14', shop_id: 'conad', paid_by: 'irene', photo_ids: [] })
     expect(payload.items).toEqual([
-      { name: 'Cat food', category_id: 'pet', subcategory_id: null, quantity: 1, unit: 'pcs', price: 20, price_qty: 1, price_unit: 'pcs', line_total: 20, payer: 'irene', expense_category_id: 'pets', durable: true },
+      { name: 'Cat food', category_id: null, subcategory_id: null, quantity: 1, unit: 'pcs', price: 20, price_qty: 1, price_unit: 'pcs', line_total: 20, payer: 'irene', expense_category_id: 'pets', durable: true },
       { name: 'Milk', category_id: 'dairy', subcategory_id: null, quantity: 2, unit: 'btl', price: 2.4, price_qty: 2, price_unit: 'btl', line_total: 2.4, payer: 'irene', expense_category_id: 'groceries', durable: false, pantry_item_id: 'milk', add: 2 },
       { name: 'Balloons', category_id: 'misc', subcategory_id: null, quantity: 1, unit: 'pcs', price: 3, price_qty: 1, price_unit: 'pcs', line_total: 3, payer: 'irene', expense_category_id: 'groceries', durable: false, pantry_item_id: null, add: 1, one_time: true, min_stock: 0 },
     ])
@@ -345,9 +352,59 @@ describe('discounts in the purchase form', () => {
     expect(moneyPurchasePayload({ id: 't', date: 'd', paidBy: 'irene', lines, budgetFor: () => 'g', priced }).items[0]).toMatchObject({ price: 6, line_total: 2.25, list_total: 6, coupon_share: 0.75 })
   })
 
-  it('a purchase without any discount sends the same as before, plus its normal price', () => {
+  it('a purchase without any discount sends its normal price too, and no HOME category while Add to HOME is off (K274)', () => {
     const { lines, priced } = discounted({ name: 'Cat food', priceText: '20', categoryId: 'pet', addToHome: false })
     const [item] = moneyPurchasePayload({ id: 't', date: 'd', paidBy: 'irene', lines, budgetFor: () => 'pets', priced }).items
-    expect(item).toEqual({ name: 'Cat food', category_id: 'pet', subcategory_id: null, quantity: 1, unit: 'pcs', price: 20, price_qty: 1, price_unit: 'pcs', line_total: 20, list_total: 20, payer: 'irene', expense_category_id: 'pets', durable: true })
+    expect(item).toEqual({ name: 'Cat food', category_id: null, subcategory_id: null, quantity: 1, unit: 'pcs', price: 20, price_qty: 1, price_unit: 'pcs', line_total: 20, list_total: 20, payer: 'irene', expense_category_id: 'pets', durable: true })
+  })
+})
+
+describe('plan 9S, K274: "Add to HOME" until it is touched', () => {
+  const home = [...pantry, { id: 'snack', name: 'Snack Box', unit: 'pcs', current_stock: 3, category_id: 'misc', names: [{ name: 'Corn Bites' }] }]
+  const c = { ...ctx, expenseCategories: [...ctx.expenseCategories, { id: '654a80a3-2e6f-4ada-b214-0486d91d869c', name: 'Shopping', parent_id: null }] }
+  const line = (patch, options) => rowLine(row({ priceText: '3', ...patch }), home, c, options)
+
+  it('on for an item of HOME, another name of one, and a finished one-time item', () => {
+    expect(line({ name: 'milk' }).home).toBe(true)
+    expect(line({ name: 'corn bites' })).toMatchObject({ home: true, isNew: false, target: { id: 'snack' } })
+    expect(line({ name: 'Sun cream' })).toMatchObject({ home: true, revives: true })
+  })
+  it('off for a new name, also with a suggested category; a choice by hand wins both ways', () => {
+    expect(line({ name: 'Brie', categoryId: 'dairy', suggested: true })).toMatchObject({ home: false, isNew: false })
+    expect(line({ name: 'Brie', categoryId: 'dairy', addToHome: true })).toMatchObject({ home: true, isNew: true })
+    expect(line({ name: 'Milk', categoryId: 'dairy', addToHome: false }).home).toBe(false)
+  })
+  it('off: no HOME category is sent; the budget may still come from the hidden one, unless the name has its own', () => {
+    const cat = row({ name: 'Cat food', priceText: '3', categoryId: 'pet', subcategoryId: 'pet:x' })
+    const lines = [rowLine(cat, home, c)]
+    const all = { ...c, pantryItems: home }
+    const [item] = moneyPurchasePayload({ id: 't', date: 'd', paidBy: 'x', lines, budgetFor: (l) => budgetOf(l.row, all) }).items
+    expect(item).toMatchObject({ category_id: null, subcategory_id: null, durable: true, expense_category_id: 'pets' })
+    expect(budgetOf({ ...cat, autoBudgetId: 'groceries' }, all)).toBe('groceries')
+    expect(budgetOf({ ...cat, autoBudgetId: 'groceries', addToHome: true }, all)).toBe('pets')
+  })
+  it('the locks stay, whatever was chosen', () => {
+    for (const addToHome of [null, true]) {
+      expect(line({ name: 'Milk', categoryId: 'appliances', addToHome })).toMatchObject({ home: false, lock: { source: 'home' } })
+      expect(line({ name: 'Milk', categoryId: 'dairy', budgetId: '654a80a3-2e6f-4ada-b214-0486d91d869c', budgetTouched: true, addToHome })).toMatchObject({ home: false, lock: { source: 'money' } })
+    }
+  })
+  it('a similar name: only a hint while untouched, a question when on, nothing when turned off or locked', () => {
+    const ask = (patch) => similarAsk(line({ name: 'Sun creem', ...patch }), home)
+    expect(ask({})).toMatchObject({ optional: true })
+    expect(ask({}).similar[0].item.id).toBe('cream')
+    expect(ask({ addToHome: true })).toMatchObject({ optional: false })
+    expect(ask({ addToHome: false })).toBeNull()
+    expect(ask({ categoryId: 'appliances' })).toBeNull()
+    expect(ask({ similarAnswer: 'sun creem', addToHome: true })).toBeNull()
+  })
+  it('"It is another name of…" turns it on', () => {
+    expect(line({ name: 'Popped Maize', attachedTo: 'snack' }, { namesReady: true })).toMatchObject({ home: true, attached: { id: 'snack' }, add: 1 })
+  })
+  it('a photo makes a single expense a purchase, and its id is sent (K312)', () => {
+    const lines = [line({ name: 'Dinner' })]
+    expect(savesAsPlainExpense(lines, 0)).toBe(true)
+    expect(savesAsPlainExpense(lines, 1)).toBe(false)
+    expect(moneyPurchasePayload({ id: 't', date: 'd', paidBy: 'x', lines, budgetFor: () => null, photoIds: ['p1', 'p2'] }).photo_ids).toEqual(['p1', 'p2'])
   })
 })

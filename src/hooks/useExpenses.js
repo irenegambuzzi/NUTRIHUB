@@ -4,14 +4,15 @@ import { attempt, deleteWithUndo, inSteps, must } from '../lib/db'
 import { showToast } from '../lib/feedback'
 import { deleteProblem, moveProblem } from '../lib/categoryEdit'
 import { DURABLE_EXPENSE_CATEGORY, TRIPS_CATEGORY_ID } from '../data/constants'
-import { updateRows } from '../lib/inventory'
-import { unitPriceFromTotal } from '../lib/pricing'
-import { allExpenseStores, currentExpensesSince, expenseCategoryStore, expensesInCategory, expensesSince, groceryStore, orderStore, shopStore } from '../lib/stores'
+import { round2 } from '../lib/discounts'
+import { saveCorrectedExpense } from './purchaseLines'
+import { allExpenseStores, currentExpensesSince, expenseCategoryStore, expensesInCategory, expensesSince, groceryStore, orderStore, shopStore, tripItemStore, tripStore } from '../lib/stores'
 import { emptyStore, isMissingTable } from '../lib/tableStore'
 import { shopsAvailable } from '../lib/shops'
 import { missingPartsColumn, noPartFields, partFields, PARTS_NOTICE } from '../lib/sharedParts'
 
 const refreshExpenses = () => Promise.all(allExpenseStores().map((s) => s.refresh()))
+const refreshPurchases = () => Promise.all([refreshExpenses(), ...[tripStore, tripItemStore, groceryStore].filter((s) => s.isStarted()).map((s) => s.refresh())])
 const refreshOrders = () => (orderStore.isStarted() ? orderStore.refresh() : null)
 
 // The store column is only sent once stores exist in the database
@@ -156,20 +157,25 @@ export function useExpenses(since = currentExpensesSince()) {
   )
 
   // Saves every field of an existing expense in place (same row, same id).
+  // A new amount of an expense that is part of a purchase corrects the
+  // purchase too, all together or not at all (hooks/purchaseLines.js);
+  // anything else changed leaves the purchase and its lines alone. What the
+  // amount was is read now, never taken from the form.
   const updateExpense = useCallback(
     (id, { categoryId, amount, description, paidBy, expenseDate, shopId, parts }) =>
       attempt(
-        async () => {
-          const rows = must(
-            await supabase
-              .from('expenses')
-              .update({ category_id: categoryId, amount, description, paid_by: paidBy, expense_date: expenseDate, ...shopField(shopId), ...partsField(parts) })
-              .eq('id', id)
-              .select()
-          )
-          allExpenseStores().forEach((s) => s.upsertLocal(rows))
-        },
-        { retry: false, onFail: refreshExpenses, messageOf: partsMessage }
+        () =>
+          inSteps(async (onFail) => {
+            const patch = { category_id: categoryId, amount, description, paid_by: paidBy, expense_date: expenseDate, ...shopField(shopId), ...partsField(parts) }
+            const expense = must(await supabase.from('expenses').select('*').eq('id', id).maybeSingle())
+            if (expense?.trip_id && round2(Number(expense.amount)) !== round2(amount)) {
+              const show = await saveCorrectedExpense(onFail, { expense, patch: { ...patch, amount: round2(amount) } })
+              return show()
+            }
+            const rows = must(await supabase.from('expenses').update(patch).eq('id', id).select())
+            allExpenseStores().forEach((s) => s.upsertLocal(rows))
+          }),
+        { retry: false, onFail: refreshPurchases, messageOf: partsMessage }
       ),
     []
   )
@@ -187,26 +193,20 @@ export function useCategoryExpenses(categoryId) {
 }
 
 // A receipt line's price, edited while checking a receipt: the expense
-// takes the new amount and, if the grocery entry it came from is still on
-// the list, that entry's unit price follows (so its line total matches).
-// `pack` is the entry's pantry item, for unit conversions. Both are saved
-// together, or neither.
+// takes the new amount, its purchase line and the purchase's total follow,
+// and, if the grocery entry it came from is still on the list, that entry's
+// unit price too (its normal price, before discounts). `pack` is the entry's
+// pantry item, for unit conversions. All are saved together, or none
+// (hooks/purchaseLines.js, the same as "Edit expense").
 export function setReceiptLineAmount(expense, amount, groceryItem = null, pack = null) {
   return attempt(
     () =>
       inSteps(async (onFail) => {
-        must(await supabase.from('expenses').update({ amount }).eq('id', expense.id))
-        onFail(async () => must(await supabase.from('expenses').update({ amount: expense.amount }).eq('id', expense.id)))
-        if (groceryItem) {
-          const price = unitPriceFromTotal(amount, groceryItem, pack)
-          if (price != null) {
-            must(await updateRows('grocery_items', groceryItem.id, { price }))
-            groceryStore.patchLocal([groceryItem.id], { price })
-          }
-        }
-        allExpenseStores().forEach((s) => s.patchLocal([expense.id], { amount }))
+        const now = expense.trip_id ? must(await supabase.from('expenses').select('*').eq('id', expense.id).maybeSingle()) ?? expense : expense
+        const show = await saveCorrectedExpense(onFail, { expense: now, patch: { amount }, card: groceryItem, pack })
+        show()
       }),
-    { retry: false, onFail: refreshExpenses }
+    { retry: false, onFail: refreshPurchases }
   )
 }
 
@@ -244,9 +244,13 @@ export async function setExpensesShop(ids, shopId) {
 // expense): saved exactly like the old "Add expense". `id` is made once per
 // form, so pressing Save again can't save it twice. Undo deletes it again.
 // `parts`: each person's part of a Shared expense (plan 9K), or nothing.
-export async function addExpenseOnce({ id, categoryId, amount, description, paidBy, expenseDate, shopId, parts }) {
+// `afterFailure`: Save failed before in this form, maybe as a purchase (with
+// a photo removed since) that was saved after all: undone first, so nothing
+// is there twice (the database does nothing when there is no such purchase).
+export async function addExpenseOnce({ id, categoryId, amount, description, paidBy, expenseDate, shopId, parts, afterFailure = false }) {
   const result = await attempt(
     async () => {
+      if (afterFailure) must(await supabase.rpc('reopen_shopping_trip', { trip_id: id }))
       const row = { id, category_id: categoryId, amount, description, paid_by: paidBy, expense_date: expenseDate, ...shopField(shopId), ...(parts ? partFields(parts) : {}) }
       const rows = must(await supabase.from('expenses').upsert([row], { onConflict: 'id', ignoreDuplicates: true }).select())
       allExpenseStores().forEach((s) => s.upsertLocal(rows))

@@ -145,7 +145,8 @@ describe('SHOP Confirm purchase (lib/purchase.js)', () => {
 
 describe('MONEY "+ Add expense" (lib/moneyPurchase.js)', () => {
   const pantry = [{ id: 'cola', name: 'Cola', unit: 'pcs', current_stock: 2, packaging_unit: 'pack', quantity_per_pack: 4 }]
-  const make = (fields, unitsReady = true) => rowLine({ ...emptyRow(1), name: 'Soft drink', priceText: '3', unit: 'pack', categoryId: 'beverages', ...fields }, pantry, undefined, { unitsReady })
+  // A new name starts with Add to HOME off (plan 9S, K274): ticked here.
+  const make = (fields, unitsReady = true) => rowLine({ ...emptyRow(1), name: 'Soft drink', priceText: '3', unit: 'pack', categoryId: 'beverages', addToHome: true, ...fields }, pantry, undefined, { unitsReady })
 
   it('a new row in a package with Add to HOME on: asked, Save blocked until chosen; Min follows the chosen unit', () => {
     const none = make({})
@@ -242,7 +243,7 @@ describe('the same new name twice in one purchase', () => {
   })
 
   it('MONEY rows work the same', () => {
-    const row = (key, fields) => rowLine({ ...emptyRow(key), name: 'Soft drink', priceText: '3', unit: 'pack', categoryId: 'beverages', ...fields }, [], undefined, { unitsReady: true })
+    const row = (key, fields) => rowLine({ ...emptyRow(key), name: 'Soft drink', priceText: '3', unit: 'pack', categoryId: 'beverages', addToHome: true, ...fields }, [], undefined, { unitsReady: true })
     expect(moneyTwice([row(1, { newUnit: chose('pack', 'pcs', '4') }), row(2, { newUnit: chose('pack', 'pack') })])).toEqual(['', '"Soft drink" is in this purchase twice — count it in pcs at home here too.'])
     expect(moneyTwice([row(1, { newUnit: chose('pack', 'pcs', '4') }), row(2, { newUnit: chose('pack', 'pcs', '4') })])).toEqual(['', ''])
   })

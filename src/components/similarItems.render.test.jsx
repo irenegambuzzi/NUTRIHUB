@@ -72,7 +72,8 @@ vi.mock('../hooks/useCategoryCreation', () => ({
 }))
 const recordMoneyPurchase = vi.fn(async () => ({ error: null }))
 vi.mock('../hooks/usePurchase', () => ({ recordMoneyPurchase: (...args) => recordMoneyPurchase(...args) }))
-vi.mock('../hooks/useExpenses', () => ({ addExpenseOnce: vi.fn(async () => ({ error: null })) }))
+const addExpenseOnce = vi.fn(async () => ({ error: null }))
+vi.mock('../hooks/useExpenses', () => ({ addExpenseOnce: (...args) => addExpenseOnce(...args) }))
 
 const { AddItemForm } = await import('./grocery/AddItemForm')
 const { PurchaseForm } = await import('./expenses/PurchaseForm')
@@ -387,6 +388,8 @@ describe('MONEY Add expense: rows with Add to HOME on', () => {
     form()
     type('Name', 'Pumkin')
     type('Price', '3')
+    // A new name starts with Add to HOME off (plan 9S, K274): ticked here.
+    fireEvent.click(screen.getByLabelText('Add to HOME'))
     expect(await screen.findByText('Similar item in HOME:')).toBeTruthy()
     save()
     expect(await screen.findAllByText('Choose “Use …” or “Create new” for this item.')).not.toHaveLength(0)
@@ -402,6 +405,8 @@ describe('MONEY Add expense: rows with Add to HOME on', () => {
     form()
     type('Name', 'Pumkin')
     type('Price', '3')
+    // A new name starts with Add to HOME off (plan 9S, K274): ticked here.
+    fireEvent.click(screen.getByLabelText('Add to HOME'))
     save()
     expect(screen.getByText('Similar item in HOME:')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Create new “Pumkin”' }))
@@ -409,6 +414,27 @@ describe('MONEY Add expense: rows with Add to HOME on', () => {
     save()
     expect(screen.getByRole('button', { name: 'Create new “Pumpkin”' })).toBeTruthy()
     expect(recordMoneyPurchase).not.toHaveBeenCalled()
+  })
+
+  // Plan 9S, K274: a new name starts with Add to HOME off, so a restock
+  // under a slightly different name must not go by unseen.
+  it('while Add to HOME is untouched the question is only a hint: Save is not held back, "Create new" ticks it', async () => {
+    form()
+    type('Name', 'Pumkin')
+    type('Price', '3')
+    expect(screen.getByLabelText('Add to HOME').checked).toBe(false)
+    expect(await screen.findByText('Similar item in HOME:')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Use Fresh Pumpkin · 2 pcs at home' })).toBeTruthy()
+    save()
+    expect(screen.queryByText('Choose “Use …” or “Create new” for this item.')).toBeNull()
+    await waitFor(() => expect(addExpenseOnce).toHaveBeenCalledTimes(1))
+    expect(recordMoneyPurchase).not.toHaveBeenCalled()
+    cleanup()
+    form()
+    type('Name', 'Pumkin')
+    fireEvent.click(await screen.findByRole('button', { name: 'Create new “Pumkin”' }))
+    expect(screen.getByLabelText('Add to HOME').checked).toBe(true)
+    expect(screen.getByText('New in HOME (shown as New Item).')).toBeTruthy()
   })
 
   it('"Use …" makes the row that HOME item (its name, its stock)', async () => {
@@ -447,6 +473,8 @@ describe('MONEY Add expense: rows with Add to HOME on', () => {
     form()
     type('Name', 'Kites')
     type('Price', '3')
+    // A new name starts with Add to HOME off (plan 9S, K274): ticked here.
+    fireEvent.click(screen.getByLabelText('Add to HOME'))
     expect(screen.getByText('Similar on your SHOP list: Paper kites — it stays there.')).toBeTruthy()
     // Not with Add to HOME off.
     fireEvent.click(screen.getByLabelText('Add to HOME'))
@@ -460,6 +488,8 @@ describe('MONEY Add expense: rows with Add to HOME on', () => {
   it('the exact name of a SHOP card keeps the existing text, not the similar one', () => {
     form()
     type('Name', 'Paper kites')
+    // A new name starts with Add to HOME off (plan 9S, K274): ticked here.
+    fireEvent.click(screen.getByLabelText('Add to HOME'))
     expect(screen.getByText('On your SHOP list — it will leave the list.')).toBeTruthy()
     expect(screen.queryByText(/Similar on your SHOP list/)).toBeNull()
   })
@@ -479,10 +509,12 @@ describe('MONEY Add expense: rows with Add to HOME on', () => {
     expect(screen.getByText('On your SHOP list — it stays there (Add to HOME is off).')).toBeTruthy()
   })
 
-  it('a row with Add to HOME off asks nothing', async () => {
+  it('a row whose Add to HOME was turned off by hand asks nothing', async () => {
     form()
     type('Name', 'Pumkin')
     fireEvent.click(screen.getByLabelText('Add to HOME'))
+    fireEvent.click(screen.getByLabelText('Add to HOME'))
+    expect(screen.getByLabelText('Add to HOME').checked).toBe(false)
     type('Price', '3')
     await new Promise((r) => setTimeout(r, 450))
     expect(screen.queryByText('Similar item in HOME:')).toBeNull()

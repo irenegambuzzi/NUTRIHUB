@@ -23,7 +23,7 @@ import { boughtAsOtherName, canHaveNames, itemForName, namedPack, namePackKeys, 
 const round2 = (n) => Math.round(n * 100) / 100
 
 // A new, empty item row. `key` only tells rows apart on screen.
-//   addToHome   null = follow the default (see addsToHome), else the choice
+//   addToHome   null = follow the default (see wantsHome), else the choice
 //   similarAnswer  the name (its exactKey) "Create new" was pressed for in
 //               the similar-name question (plan 9G); another name asks again
 //   priceEdited / autoFilled   the price, quantity and unit were typed by hand
@@ -78,23 +78,34 @@ export function emptyRow(key) {
 // first, then another name of an item (plan 9N). Never a group row from an
 // older version of the app (K138): that name makes a normal item, as in
 // SHOP (confirm_shopping_trip, 022).
+// Looked up once per name and list: a row asks several times.
+const foundIn = new WeakMap()
 export function homeItemFor(name, pantryItems) {
   const key = normName(name)
   if (!key) return null
+  if (!foundIn.has(pantryItems)) foundIn.set(pantryItems, new Map())
+  const found = foundIn.get(pantryItems)
+  if (!found.has(key)) found.set(key, findHomeItem(name, key, pantryItems))
+  return found.get(key)
+}
+function findHomeItem(name, key, pantryItems) {
   const by = (same) => pantryItems.find((p) => !p.is_group && same(p.name))
   return by((n) => normName(n) === key) ?? by((n) => sameItemName(n, name)) ?? itemForName(name, pantryItems, { groups: false })?.item ?? null
 }
 
-// The similar-name question of a row (plan 9G): { similar, more } — the
-// HOME items like its name ({ item, kind }, up to 3) and how many more
-// matched — or null when there is nothing to ask: the row isn't added to
-// HOME (off or locked), its name is a HOME item, or "Create new" was
-// pressed for this very name.
+// The similar-name question of a row (plan 9G): { similar, more, optional }
+// — the HOME items like its name ({ item, kind }, up to 3) and how many more
+// matched — or null when there is nothing to ask: "Add to HOME" was turned
+// off by hand or is locked, its name is a HOME item, or "Create new" was
+// pressed for this very name. `optional` (plan 9S K274): a new name starts
+// with "Add to HOME" off, so until that is touched the question is only a
+// hint, for a restock not to be missed; it never holds back saving.
 export function similarAsk(line, pantryItems) {
   const { row } = line
-  if (!line.home || line.known || !row.name.trim() || row.similarAnswer === exactKey(row.name)) return null
+  const optional = !line.home && row.addToHome == null
+  if ((!line.home && !optional) || line.lock || line.known || !row.name.trim() || row.similarAnswer === exactKey(row.name)) return null
   const { exact, similar, more } = matchHomeItems(row.name, pantryItems)
-  return exact || !similar.length ? null : { similar, more }
+  return exact || !similar.length ? null : { similar, more, optional }
 }
 
 // An open SHOP card (to buy, in the cart or ordered online) WITHOUT a HOME
@@ -110,20 +121,30 @@ export function similarListEntry(line, groceryItems, orderedIds = new Set()) {
 
 export const SIMILAR_PROBLEM = 'Choose “Use …” or “Create new” for this item.'
 
-// "Add to HOME" as chosen: on by default when the row has a HOME item
-// category, off otherwise; the user can switch it (unless it is locked).
-const wantsHome = (row) => row.addToHome ?? Boolean(row.categoryId)
+// "Add to HOME" as chosen; until it is touched it is on only when the name
+// is already in HOME (an item's name or another name of it, a finished 1×
+// item too) or the row was made "another name of" an item (plan 9S K274). A
+// new name starts off, whatever category is suggested for it. Only the name
+// and the choice decide, never the budget category or the lock, so the
+// rules below can all use it. `ctx.pantryItems`: the HOME items.
+function wantsHome(row, ctx) {
+  if (row.addToHome != null) return row.addToHome
+  const items = ctx?.pantryItems ?? []
+  return Boolean(homeItemFor(row.name, items)) || (Boolean(row.attachedTo) && items.some((p) => p.id === row.attachedTo))
+}
 
 // Why a row can't go into HOME (lib/durable.js), or null: its HOME
 // category is a durable one, or its budget category is a durable or a
 // service one. Changing either to a consumable one releases it. `ctx`: { expenseCategories,
-// inventoryCategories, mapRows }; without it only the HOME category counts.
-export const lockOf = (row, ctx) => durableLock({ categoryId: row.categoryId, subcategoryId: row.subcategoryId, budgetId: budgetOf(row, ctx) }, ctx)
+// inventoryCategories, mapRows, pantryItems }; without it only the HOME category counts.
+// The budget category is the one the row would have in HOME: a guess from
+// the name that turning "Add to HOME" on replaces never keeps it off.
+export const lockOf = (row, ctx) => durableLock({ categoryId: row.categoryId, subcategoryId: row.subcategoryId, budgetId: budgetOf({ ...row, addToHome: true }, ctx) }, ctx)
 
 // A locked row is always an expense only: "Add to HOME" off and disabled.
 export const homeLocked = (row, ctx) => Boolean(lockOf(row, ctx))
 
-export const addsToHome = (row, ctx) => !homeLocked(row, ctx) && wantsHome(row)
+export const addsToHome = (row, ctx) => !homeLocked(row, ctx) && wantsHome(row, ctx)
 
 // The budget category a row starts with: the one its HOME category is
 // mapped to (lib/budgetMap.js), or none without a HOME category (the user
@@ -147,7 +168,7 @@ export function defaultBudget(row, ctx) {
 // The lock is worked out from the result (lockOf), never the other way
 // round.
 export const usesAutoBudget = (row, ctx) =>
-  Boolean(row.autoBudgetId) && (isPurposeBudget(row.autoBudgetId, ctx?.expenseCategories) || !row.categoryId || isDurable({ category_id: row.categoryId }) || !wantsHome(row))
+  Boolean(row.autoBudgetId) && (isPurposeBudget(row.autoBudgetId, ctx?.expenseCategories) || !row.categoryId || isDurable({ category_id: row.categoryId }) || !wantsHome(row, ctx))
 
 export const budgetOf = (row, ctx) => {
   if (row.budgetTouched) return row.budgetId
@@ -178,11 +199,13 @@ export const budgetOf = (row, ctx) => {
 //   attached    the item chosen with "It's another name of…" (K54), once
 //               supabase/032 is known (`namesReady`) and while no HOME item
 //               has the name itself; `canAttach`: the row offers that choice
-export function rowLine(row, pantryItems, ctx, { unitsReady = null, namesReady = false } = {}) {
+//               (also with Add to HOME off: choosing an item turns it on)
+export function rowLine(row, pantryItems, categories, { unitsReady = null, namesReady = false } = {}) {
   const quantity = parseDecimal(row.quantityText)
   const total = parseDecimal(row.priceText)
+  const ctx = { ...categories, pantryItems }
   const lock = lockOf(row, ctx)
-  const home = !lock && wantsHome(row)
+  const home = !lock && wantsHome(row, ctx)
   const named = homeItemFor(row.name, pantryItems)
   const attached = namesReady && home && !named && row.attachedTo ? pantryItems.find((p) => p.id === row.attachedTo && canHaveNames(p)) ?? null : null
   const known = named ?? attached
@@ -213,7 +236,7 @@ export function rowLine(row, pantryItems, ctx, { unitsReady = null, namesReady =
     asksStockUnit: isNew && asksStockUnit(row.unit),
     minUnit: newStockUnit(stockUnit, row.unit),
     attached,
-    canAttach: namesReady && home && !named && !attached && Boolean(row.name.trim()),
+    canAttach: namesReady && !lock && !named && !attached && Boolean(row.name.trim()),
     revives: Boolean(target) && isFinished(target),
     // MONEY doesn't ask what to do with expired stock (SHOP's Confirm
     // does): the stock is added and the row says to check it in HOME.
@@ -305,8 +328,9 @@ export function rowProblem(line, { plain = false } = {}) {
 // old form and merged later). Everything else is a purchase. The exception
 // is a single expense WITH a discount: a plain expense has nowhere to keep
 // "€80 → €56 (−30%)", so it is saved as a one-line purchase (expense only,
-// nothing goes to HOME) whose line keeps the history.
-export const savesAsPlainExpense = (lines) => lines.length === 1 && !lines[0].home && !lines[0].priced?.discount
+// nothing goes to HOME) whose line keeps the history. So is one with a receipt
+// photo (`photoCount`, plan 9S K312): a photo belongs to a purchase.
+export const savesAsPlainExpense = (lines, photoCount = 0) => lines.length === 1 && !lines[0].home && !lines[0].priced?.discount && !photoCount
 
 // What the whole receipt came to: what was really paid.
 export const purchaseTotal = (lines) => roundCents(lines.reduce((sum, l) => sum + paidOf(l), 0))
@@ -330,7 +354,9 @@ const paidOf = (line) => {
 // `lineParts`: for a purchase paid by Shared with parts (plan 9K), each
 // line's parts (lib/sharedParts.js spreadParts, in the order of `lines`;
 // null for a line without an expense). Without it nothing changes.
-export function moneyPurchasePayload({ id, date, at, shopId = null, paidBy, lines, budgetFor, entryOf = () => null, priced = null, lineParts = null }) {
+// `photoIds`: the receipt photos of the purchase. The HOME category is only
+// sent for a line that goes into HOME (plan 9S K274).
+export function moneyPurchasePayload({ id, date, at, shopId = null, paidBy, lines, budgetFor, entryOf = () => null, priced = null, lineParts = null, photoIds = [] }) {
   return {
     ...(priced ? couponFields(priced) : {}),
     id,
@@ -339,7 +365,7 @@ export function moneyPurchasePayload({ id, date, at, shopId = null, paidBy, line
     source: 'money',
     shop_id: shopId || null,
     paid_by: paidBy,
-    photo_ids: [],
+    photo_ids: photoIds,
     items: lines.map((line, index) => {
       const { row } = line
       const total = Number.isFinite(line.total) ? line.total : 0
@@ -347,8 +373,8 @@ export function moneyPurchasePayload({ id, date, at, shopId = null, paidBy, line
         ...(line.priced ? lineDiscountFields(line.priced) : {}),
         ...partFields(lineParts?.[index]),
         name: row.name.trim(),
-        category_id: row.categoryId || null,
-        subcategory_id: row.subcategoryId || null,
+        category_id: (line.home && row.categoryId) || null,
+        subcategory_id: (line.home && row.subcategoryId) || null,
         quantity: line.quantity,
         unit: row.unit,
         price: total,

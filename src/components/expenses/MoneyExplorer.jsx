@@ -160,7 +160,7 @@ export function ExplorerList({ explorer, plural, styleFor, renderDefault, render
   const [panel, setPanel] = useState(null)
   const fromId = useId()
   const toId = useId()
-  const rowsOf = (items) => (renderEntries ? renderEntries(items) : items.map(renderEntry))
+  const rowsOf = (items) => (renderEntries ? renderEntries(items) : items.map((entry) => renderEntry(entry)))
   const flip = (name) => () => setPanel((open) => (open === name ? null : name))
 
   return (

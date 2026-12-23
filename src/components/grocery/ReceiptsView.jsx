@@ -3,6 +3,7 @@ import { AlertTriangle, ListChecks, RotateCcw, ShoppingCart, Split, Trash2 } fro
 import { Card } from '../ui/Card'
 import { PhotoPicker, PhotoThumb, PhotoViewer } from './ReceiptPhoto'
 import { PriceCheck } from './PriceCheck'
+import { DeleteOldPhotos } from './DeleteOldPhotos'
 import { deleteExpenses, setReceiptLineAmount, useCategoryExpenses, useExpenseCategories } from '../../hooks/useExpenses'
 import { useReceiptPhotos } from '../../hooks/useReceiptPhotos'
 import { askUndoPurchase, deleteTripRecord } from '../../hooks/usePurchase'
@@ -89,7 +90,7 @@ export function ReceiptsView() {
   // Undoes what's left of the purchase the way it was made — Reopen (SHOP),
   // Undo purchase (MONEY) or Split (merged expenses, never deleted); parts
   // deleted by hand are skipped and named afterwards.
-  const reopen = ({ trip, items, total, state }) => askUndoPurchase(trip, { count: items.length + state.merged.length, cards: cardCount(items) + state.merged.length, total, gone: goneSummary(state.lines) })
+  const reopen = ({ trip, items, total, state, photos: own }) => askUndoPurchase(trip, { count: items.length + state.merged.length, cards: cardCount(items) + state.merged.length, total, gone: goneSummary(state.lines), photos: own })
 
   // Removes only the record of the purchase; stock and expenses stay.
   // Expenses merged into it become single expenses again first.
@@ -112,6 +113,7 @@ export function ReceiptsView() {
         <PhotoPicker onFile={(file) => add(file)} disabled={busy} />
         {busy && <p className="text-[11px] text-[var(--color-text-muted)]">Uploading…</p>}
       </Card>
+      <DeleteOldPhotos />
 
       {!loaded ? (
         <p className="text-xs text-[var(--color-text-muted)] text-center py-6">Loading receipts…</p>

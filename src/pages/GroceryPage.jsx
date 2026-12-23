@@ -92,6 +92,7 @@ export function GroceryPage() {
     durableItems,
     listTotal,
     boughtTotal,
+    durablesBought,
     payerTotals,
     unpricedCount,
     unknownTotalCount,
@@ -393,6 +394,7 @@ export function GroceryPage() {
             budget={groceryBudget}
             listTotal={listTotal}
             boughtTotal={boughtTotal}
+            durablesBought={durablesBought}
             payerTotals={payerTotals}
             overBudget={overBudget}
             unpricedCount={unpricedCount}

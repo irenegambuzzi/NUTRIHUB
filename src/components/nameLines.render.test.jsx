@@ -359,14 +359,22 @@ describe('MONEY "Add expense": "It\'s another name of…" (K54)', () => {
     expect(screen.queryByRole('button', { name: 'Not this item' })).toBeNull()
   })
 
-  it('not before 032, not with Add to HOME off, not for a name HOME knows', () => {
+  // Plan 9S (K274): also offered while Add to HOME is off; choosing turns it on.
+  it('not before 032, not for a name HOME knows; with Add to HOME off it is offered, and choosing an item turns it on', () => {
     form(false)
     typeRow()
     expect(screen.queryByRole('button', { name: "It's another name of…" })).toBeNull()
     cleanup()
     form()
     typeIn('Name', 'Darjeeling Tin')
-    expect(screen.queryByRole('button', { name: "It's another name of…" })).toBeNull()
+    expect(screen.getByLabelText('Add to HOME').checked).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: "It's another name of…" }))
+    typeIn('Search your items…', 'tea')
+    fireEvent.click(screen.getByRole('button', { name: 'Tea Tin (1 pcs)' }))
+    expect(screen.getByLabelText('Add to HOME').checked).toBe(true)
+    // "Not this item": the new name is off again.
+    fireEvent.click(screen.getByRole('button', { name: 'Not this item' }))
+    expect(screen.getByLabelText('Add to HOME').checked).toBe(false)
     cleanup()
     form()
     typeIn('Name', 'Tuc')

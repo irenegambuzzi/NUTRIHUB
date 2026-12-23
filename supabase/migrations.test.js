@@ -1850,7 +1850,8 @@ describe('023: cart order, 1×, purchases typed in MONEY, merging, trips away, c
       cartEntry = entry
       const lines = await linesFor([
         { name: 'Milk R4', priceText: '1.20', unit: 'btl', categoryId: 'dairy' },
-        { name: 'Chips R4', priceText: '1.99', unit: 'pack', categoryId: 'snacks' },
+        // A new name starts with Add to HOME off (plan 9S, K274): ticked here and below.
+        { name: 'Chips R4', priceText: '1.99', unit: 'pack', categoryId: 'snacks', addToHome: true },
       ])
       // No variant is chosen any more: the group row is never the target.
       expect(lines[1]).toMatchObject({ target: null, isNew: true })
@@ -1868,8 +1869,8 @@ describe('023: cart order, 1×, purchases typed in MONEY, merging, trips away, c
     it('a new item is made in HOME with 1× and its minimum; Undo deletes it again', async () => {
       const id = '24000000-0000-0000-0000-000000000004'
       const lines = await linesFor([
-        { name: 'Sun cream R4', priceText: '9', categoryId: 'personal-care', oneTime: true },
-        { name: 'Soap R4', priceText: '1', categoryId: 'toiletries', minText: '2' },
+        { name: 'Sun cream R4', priceText: '9', categoryId: 'personal-care', oneTime: true, addToHome: true },
+        { name: 'Soap R4', priceText: '1', categoryId: 'toiletries', minText: '2', addToHome: true },
       ])
       await save(id, lines)
       expect(await rows(`select name, current_stock::float as stock, one_time, min_stock::float as min from pantry_items where name in ('Sun cream R4', 'Soap R4') order by name`)).toEqual([

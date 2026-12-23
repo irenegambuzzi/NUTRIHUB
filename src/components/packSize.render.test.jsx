@@ -178,9 +178,9 @@ describe('MONEY Add expense', () => {
         onClose={vi.fn()}
       />
     )
-  // The names here have no category suggestion, so Add to HOME is
-  // switched on by hand (as for any row without a HOME category).
-  const homeOn = () => fireEvent.click(screen.getByLabelText('Add to HOME'))
+  // The names here are in HOME, so Add to HOME is on by itself (plan 9S,
+  // K274; before, it was switched on by hand without a HOME category).
+  const homeOn = () => expect(screen.getByLabelText('Add to HOME').checked).toBe(true)
 
   it('usual box 48 bought 1 box typed 30: +30, the expense is the €20 typed, "This purchase only"', async () => {
     form()
@@ -246,7 +246,7 @@ describe('MONEY Add expense', () => {
     expect(screen.queryByLabelText(/ per /)).toBeNull()
     type('Unit', 'box')
     expect(screen.getByLabelText('pcs per box')).toBeTruthy()
-    homeOn()
+    fireEvent.click(screen.getByLabelText('Add to HOME'))
     expect(screen.queryByLabelText('pcs per box')).toBeNull()
   })
 })

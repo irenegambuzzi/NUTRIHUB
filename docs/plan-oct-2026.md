@@ -49,6 +49,10 @@ Contents
    - 9R. A long receipt in SHOP (K305–K310, K316–K318, decided 23/12, as
      built; no SQL): category and 1× on the card, lines of their own, "Save to
      cart", the number in the cart, items without a price
+   - 9S. Photos and corrections (K266, K274, K311–K313, decided 23/12, as
+     built; no SQL): receipt photos in MONEY, "Delete old photos…", "Add to
+     HOME" off for a new name, "Edit expense" corrects its purchase, "bought"
+     with durables, the search over all names of a card
 10. Risks and decisions
 
 ---
@@ -6865,7 +6869,7 @@ K198 B. Parts F–G: the read-only queries and the test labels.
 **Decisions.**
 
 - **K200** (A) The app's list sync never deletes a SHOP entry in the CART (the cart is the household's choice); an automatic "to buy" entry still goes when the item is fine. With A.5 (b): each item judged on a fresh read; Reopen syncs only its own items. Built in prompt 1.
-- **K201** The search in "Confirm purchase" matches only text shown on that screen's cards: the title (HOME item, K53), the small grey card name, the names typed (line 1 "Name", lines 2…N). Built in prompt 1.
+- **K201** The search in "Confirm purchase" matches only text shown on that screen's cards: the title (HOME item, K53), the small grey card name, the names typed (line 1 "Name", lines 2…N). Built in prompt 1. ("Every word in one text" was replaced in 9S: the words may be in different names of the card.)
 - **K202** Under the field "1 of 10 shown — the total counts all 10."; × to clear; when a hidden card needs an answer the bottom line says so with "Show all". Built in prompt 1.
 - **K203** (A) "Paid by (everything)" keeps changing every card, hidden ones too.
 - **K204** (A) Money's opened purchase row gets ONE button "Change purchase ▾"; "Reopen purchase" / "Undo purchase" stay visible. ▾ opens an inline panel (no popup) with Store (today's "Change the store of the whole purchase" moved into it: "Bought at" + save), Date, Paid by. SHOP "Confirm purchase" only gets the search (K201).
@@ -7782,8 +7786,8 @@ category and the 1× label are put right on the card, different things with a
 similar name can be lines of their own, and the order is that of the receipt.
 
 **Cancelled 23/12:** reading receipt photos with AI (round 8) and the Telegram
-bot (K176). Neither is built. Next decision number: **K319** (K311–K315 were
-not used in this round).
+bot (K176). Neither is built. Next decision number: **K319** (K311–K313 were
+built in 9S; K315 is the order of work).
 
 **Decisions**
 
@@ -7803,17 +7807,18 @@ not used in this round).
   name typed isn't that of any open card.
 - **K308** "It's another name of…" also in "+ Add to SHOP list". 1× items are
   not offered; choosing an item turns 1× off and says so.
-- **K309** "Save to cart" puts the line typed straight into the cart, at the
-  bottom. Taking a card out of the cart offers Undo, back in its old place;
-  without Undo it goes to the bottom when put in again (17/10).
-- **K310** Every card of "Confirm purchase" has its number in the cart;
-  another number moves it.
+- **K309** Taking a card out of the cart offers Undo, back in its old place;
+  without Undo it goes to the bottom when put in again (17/10). Every card of
+  "Confirm purchase" has its number in the cart; typing another number moves
+  it.
+- **K310** The "Save to cart" button puts the line typed straight into the
+  cart, at the bottom.
 - **K316** Lines without a price are named above the Confirm button, which
   they never lock.
 - **K317** "Draft saved on all devices" and "Clear draft" are right above
   "Shopping day": green with a check when saved, amber when not.
-- **K318** Putting the cart in another order never gives a card a time newer
-  than the newest card in it.
+- **K318** "Save to cart" uses the card "to buy" that is already on the list;
+  it never makes a second card.
 
 **As built**
 
@@ -7846,7 +7851,8 @@ not used in this round).
   hand from then on, so the list never takes it away by itself.
 - *The order* (`src/lib/cartOrder.js`) is only `cart_added_at`, so every device
   follows. One card is written when there is room between its neighbours;
-  else the whole cart is spaced 1 s apart, back from its newest card. Only
+  else the whole cart is spaced 1 s apart, back from its newest card, so no
+  card ever gets a time newer than the newest card in the cart. Only
   cards still in the cart and not bought are written. A failure puts the old
   order back, reads the list again and offers Retry.
 - `AnotherNameOf` moved from the MONEY form to `components/ui`, unchanged
@@ -7877,6 +7883,108 @@ database, moved out of `confirmDraft.test.jsx` as it was; no expectation of
 an older test changed. 148 files, 2829 → 152 files, 2876 tests. Lint: only
 the old warning `supabase/migrations.test.js:538`. Build ok. Looked at in a
 browser with made-up data at 390 and 1280 px; not on an iPhone.
+
+---
+
+### 9S. Photos and corrections (K266, K274, K311–K313, decided 23/12, as built; code and tests only, no SQL)
+
+**Goal.** The same "bought" total on every SHOP screen, receipt photos in
+MONEY, old photos deleted at once, "Add to HOME" that is not on by itself for
+a new name, "Edit expense" that corrects its purchase too, and a search that
+reads all names of a card together. Next decision number: **K319**.
+
+**Decisions**
+
+- **K266** Changing the amount of an expense that is part of a purchase also
+  corrects its purchase line and the purchase's total, all or nothing. HOME
+  (stock, prices) is not touched. A change of only the name, category, store,
+  day or payer leaves the purchase alone.
+- **K274** Until it is touched, "Add to HOME" is on only when the name typed
+  is already in HOME (an item, another name of one, a finished 1× item). A new
+  name starts off, also with a suggested category. A choice by hand always
+  wins; the durable and service locks stay.
+- **K311** SHOP, List, Budget card: with durables in the cart "bought €X +
+  durables €Y = €Z", the same Z as "In the cart" in Shop mode. Only text: the
+  list total, the budget, "Buy first" and the payers count as before.
+- **K312** Receipt photos in MONEY: in "Add an expense", and on every purchase
+  (SHOP, MONEY, merged). Not on an old single expense nor on an order group:
+  theirs are added in SHOP → Receipts on that day, as before.
+- **K313** SHOP → Receipts, "Delete old photos…": every photo dated before a
+  chosen day, with number and size, after a confirmation. No Undo.
+- **Search** (replaces "every word in one text" of K201): in "Confirm purchase"
+  the title, the small grey name and the names typed are read together; every
+  word must be in one of them, not all in the same. One word never runs across
+  two names. The category is still never searched.
+
+**As built**
+
+- *Bought* (`useGroceryList` `durablesBought`, `BudgetCard`).
+- *Photos in the form* (`src/hooks/useFormPhotos.js`, `PurchaseForm`): uploaded
+  when chosen, sent as `photo_ids`; `confirm_shopping_trip` links them and
+  gives them the purchase's day. One row that is only an expense is a purchase
+  of one line while it has a photo (`savesAsPlainExpense`), and needs a name.
+  Cancel or × deletes the form's photos with one Undo. A photo, or an upload
+  still running, counts as not saved yet (`data-unsaved`).
+- *Never double*: when Save fails, that try may still have been saved. The next
+  Save of the form (`afterFailure`) first removes what the other kind may have
+  left (a plain expense, or a one-line purchase) and links photos added since.
+- *Photos of a purchase* (`components/expenses/PurchasePhotos.jsx`): in the
+  opened row, plain and in "Sort by"; closed, a small camera with the number. A
+  purchase that "Sort by" shows as one expense opens them with that camera.
+  The viewer has Replace and Delete there, no "Change day" or "Check prices".
+  Undo purchase and Split say that the photos stay in Receipts, on which day.
+- *Delete old photos* (`src/lib/photoCleanup.js`, `src/hooks/photoCleanup.js`,
+  `components/grocery/DeleteOldPhotos.jsx`): sizes come from the Storage list
+  (per folder), matched by path; one that is unknown → only the number. Rows
+  first, then their files, 50 at a time, only the photos confirmed and only
+  while still dated before the day. Interrupted: how many went; running it
+  again finishes.
+- *Files without a photo* go in the same action: the app's own names, older
+  than 24 hours, not waiting for an Undo on this device, after EVERY row of the
+  table was read (page by page until an empty one), checked by path once more
+  just before. Anything fails → no such file is removed. With no old photos but
+  such files, a small "Remove leftover files" does only that.
+- `receiptPhotoStore` is read in pages now (it stopped at 1000 rows).
+- *"Add to HOME"* (`lib/moneyPurchase.js` `wantsHome`): only the name and the
+  choice decide; `lockOf`, `budgetOf` and `usesAutoBudget` use it, never the
+  other way round. The lock looks at the budget the row would have in HOME, so
+  a guessed budget that ticking replaces never disables the box. Off: the HOME
+  item category is hidden, not sent and not remembered (shown while it is what
+  locks the row); the hidden suggestion may still fill the budget. A similar
+  HOME item is then a hint that doesn't hold back Save; "Use …", "Create new"
+  and "It's another name of…" turn it on.
+- *Corrected amounts* (`src/hooks/purchaseLines.js`, `lib/discounts.js`
+  `correctedLine`), for "Edit expense" and "Check prices" alike: "normal price
+  − own discount − part of the coupon = paid" stays true. The part of the coupon
+  and the discount stay, the normal price follows; 100 % is taken off. The
+  total is only written while it is still the one just read.
+- *Reopen after a correction* (`lib/confirmDraft.js` `couponToType`): a coupon
+  in % that no longer gives what was taken off comes back in €.
+- *Search* (`lib/grocerySearch.js`): "In it: …" names the other names that hold
+  a word the item's own name doesn't have, when no single name holds them all.
+
+**Edge cases**
+
+- An old purchase line without a normal price keeps none; its SHOP card gets
+  the corrected price, because Reopen takes it from there.
+- "Check prices" gives the SHOP card the normal price, not the one paid.
+- A form left without Cancel (app closed) leaves its photos in Receipts, on
+  the day of the form.
+- Files left by an interruption in the last 24 hours wait for a later run.
+- Undo pressed on another device within its 20 seconds, while this device
+  removes leftover files, can bring back a photo without its file.
+- A photo moved to a later day while the panel is open stays.
+- Known, not changed: Undo of "Delete expense only" brings the expense back but
+  not its link to the purchase line.
+
+**Tests.** New: `src/lib/grocerySearch.test.js`, `src/lib/photoCleanup.test.js`
+and `supabase/moneyPhotos.test.jsx` (the real MONEY and SHOP pages over the
+real SQL in PGlite, Storage in memory: `supabase/storage.fixture.js`); more in
+`discounts`, `confirmDraft`, `trips`, `moneyPurchase` and the form's render
+tests. Tests that said the old "Add to HOME" rule now tick it, or say the new
+rule. 152 files, 2876 → 155 files, 2942 tests. Lint: only the old warning `supabase/migrations.test.js:538`.
+Build ok. Looked at in a
+browser with made-up data at 390 px; not on an iPhone.
 
 ---
 

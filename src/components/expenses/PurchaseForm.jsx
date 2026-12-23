@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Plus, Trash2, Wand2, X } from 'lucide-react'
 import { Card } from '../ui/Card'
 import { Button } from '../ui/Button'
@@ -15,6 +15,7 @@ import { CategoryFields } from '../inventory/CategoryFields'
 import { OneTimeToggle } from '../inventory/OneTimeToggle'
 import { UnitOptions } from '../grocery/shared'
 import { ShopPicker } from './ShopPicker'
+import { PhotoPicker, PhotoThumb, PhotoViewer } from '../grocery/ReceiptPhoto'
 import { ExpenseCategoryManager } from './ExpenseCategoryPicker'
 import { DEFAULT_UNIT } from '../../data/constants'
 import { ACCOUNT_OPTIONS, PAYER_MISSING } from '../../lib/payers'
@@ -54,6 +55,7 @@ import { useInventoryCategories } from '../../hooks/useInventoryCategories'
 import { useCategorySuggestions } from '../../hooks/useCategorySuggestions'
 import { useLastPrice } from '../../hooks/useLastPrice'
 import { useTypingPause } from '../../hooks/useTypingPause'
+import { useFormPhotos } from '../../hooks/useFormPhotos'
 import { recordMoneyPurchase } from '../../hooks/usePurchase'
 import { keepFirstWord, keepTypedName } from '../../hooks/itemNameActions'
 import { addExpenseOnce } from '../../hooks/useExpenses'
@@ -88,6 +90,12 @@ import { checkNewItemUnits, useNewItemUnitsReady } from '../../hooks/useNewItemU
 // name is no HOME item's can be "another name of…" an item chosen from a
 // search: the stock goes to that item, the row keeps its name, and the name
 // becomes one of the item's (add_name) when the purchase is saved.
+// "Add to HOME" (plan 9S, K274) is on by itself only for a name that is
+// already in HOME; a new name starts off, with the HOME item category
+// hidden. A similar HOME item is then only a hint (`ask.optional`).
+// Receipt photos (plan 9S, K312) are uploaded when chosen and linked when
+// the purchase is saved; one row that is only an expense is a purchase of
+// one line when it has a photo.
 export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCategory, renameCategory, moveCategory, deleteCategory, styleFor, onClose, partsReady = false, checkParts = checkExpenseParts, unitsReady, checkUnits = checkNewItemUnits, namesReady = false }) {
   // One id per form: pressing Save again after a dropped connection can't
   // save the purchase (or the expense) twice.
@@ -109,6 +117,12 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
   const unitsFound = useNewItemUnitsReady()
   const [unitsChecked, setUnitsChecked] = useState(null)
   const unitsKnown = unitsReady ?? unitsFound ?? unitsChecked
+  const photos = useFormPhotos()
+  const [viewing, setViewing] = useState(null) // a photo of this form, shown large
+  // Save failed before: that try may have been saved after all.
+  const failed = useRef(false)
+  // Cancelled while saving: the photos wait for how the Save ends.
+  const cancelled = useRef(false)
   const [managing, setManaging] = useState(null) // the row key whose budget category opened Manage
   const { ready: shopsReady } = useShops()
 
@@ -119,7 +133,7 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
   const { rows: groceryItems } = groceryStore.useRows()
   const { rows: orders } = orderStore.useRows()
   const orderedIds = useMemo(() => new Set(orders.filter((o) => o.status === 'on_the_way' && o.grocery_item_id).map((o) => o.grocery_item_id)), [orders])
-  const budgetCtx = useMemo(() => ({ expenseCategories, inventoryCategories: inventoryRows, mapRows }), [expenseCategories, inventoryRows, mapRows])
+  const budgetCtx = useMemo(() => ({ expenseCategories, inventoryCategories: inventoryRows, mapRows, pantryItems }), [expenseCategories, inventoryRows, mapRows, pantryItems])
   // A HOME suggestion's budget category follows the mapping, like a row's.
   const budgetFor = useCallback((pick) => defaultBudget(pick, budgetCtx) || null, [budgetCtx])
   const { suggest, suggestions, budgetSuggestions, remember, rememberBudget } = useCategorySuggestions({ parents, subsByParent, expenseCategories, budgetFor })
@@ -128,14 +142,14 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
   // category is a durable one (lib/durable.js), so it needs both lists.
   const { lines, priced } = useMemo(() => pricedLines(rows.map((row) => rowLine(row, pantryItems, budgetCtx, { unitsReady: unitsKnown, namesReady })), coupon), [rows, pantryItems, budgetCtx, coupon, unitsKnown, namesReady])
   const entryOf = (line) => listEntryFor(line.row.name, line.target ?? line.known, groceryItems, orderedIds)
-  const plain = savesAsPlainExpense(lines)
+  const plain = savesAsPlainExpense(lines, photos.photos.length)
   // The similar-name safety net (plan 9G), for rows added to HOME: a name
   // like a HOME item's must be answered ("Use …" or "Create new") before
-  // the form can be saved. Worked out from the name as it is now, so Save
+  // the form can be saved. Only a hint while "Add to HOME" is off (K274). Worked out from the name as it is now, so Save
   // checks again whatever the row shows.
   const asks = lines.map((line) => similarAsk(line, pantryItems))
   const twice = twiceProblems(lines)
-  const problems = lines.map((line, i) => (asks[i] ? SIMILAR_PROBLEM : rowProblem(line, { plain }) || twice[i]))
+  const problems = lines.map((line, i) => (asks[i] && !asks[i].optional ? SIMILAR_PROBLEM : rowProblem(line, { plain }) || twice[i]))
   const total = purchaseTotal(lines)
   // Each person's part of what is paid by Shared: required for every new
   // Shared expense, checked again whenever a price or discount changes.
@@ -175,10 +189,12 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
 
   // K54: the row's name is another name of `item`: its stock goes there,
   // with the item's category and unit (until either was picked by hand).
-  // "Not this item" is changeName with the same name.
+  // "Not this item" is changeName with the same name. It turns "Add to
+  // HOME" on, also after it was turned off (K274).
   const attach = (row, item) =>
     change(row.key, {
       attachedTo: item.id,
+      ...(row.addToHome === false ? { addToHome: null } : {}),
       ...(row.categoryTouched ? {} : { categoryId: item.category_id ?? '', subcategoryId: item.subcategory_id ?? '', suggested: false }),
       ...(row.unitTouched || row.autoFilled ? {} : { unit: item.unit }),
     })
@@ -190,7 +206,7 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
 
   const save = async () => {
     setTried(true)
-    if (busy || formProblem) return
+    if (busy || photos.uploading || formProblem) return
     setBusy(true)
     // What isn't known yet is read first (029: the parts; 030: the new
     // item's unit). Found → its fields show and nothing is saved yet; truly
@@ -209,10 +225,21 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
     }
     const { error } = plain ? await saveExpense(lines[0]) : await savePurchase()
     setBusy(false)
-    if (error) return
+    if (error) {
+      failed.current = true
+      if (cancelled.current) photos.discard()
+      return
+    }
     for (const line of lines) rememberPicks(line)
-    onClose?.()
+    if (!cancelled.current) onClose?.()
     keepWords(lines)
+  }
+
+  // Cancel or X: the photos of this form go too, with Undo.
+  const cancel = () => {
+    cancelled.current = true
+    if (!busy) photos.discard()
+    onClose()
   }
 
   // K58: once the purchase is saved, the word "Use …" was pressed for becomes
@@ -226,11 +253,11 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
   }
 
   // What was picked by hand is remembered for the name when it is not the
-  // first chip that was on offer: the HOME category, and for a row that is
-  // not added to HOME the budget category too.
+  // first chip that was on offer: the HOME category of a row added to HOME,
+  // the budget category of one that is not.
   const rememberPicks = ({ row, home }) => {
     if (!row.name.trim()) return
-    if (row.categoryTouched && row.categoryId) remember(row.name, row.categoryId, row.subcategoryId || null, { chips: suggestions(row.name) })
+    if (home && row.categoryTouched && row.categoryId) remember(row.name, row.categoryId, row.subcategoryId || null, { chips: suggestions(row.name) })
     const budgetId = budgetOf(row, budgetCtx)
     if (!home && row.budgetTouched && budgetId) rememberBudget(row.name, budgetId, { chips: budgetSuggestions(row.name) })
   }
@@ -245,6 +272,7 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
       expenseDate: date,
       ...(shopsReady ? { shopId: shopId || null } : {}),
       ...(splitCheck?.parts ? { parts: splitCheck.parts } : {}),
+      afterFailure: failed.current,
     })
 
   const savePurchase = () => {
@@ -259,8 +287,9 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
       entryOf,
       priced,
       lineParts: splitCheck?.parts ? spreadParts(lines.map((l) => l.paid), splitCheck.parts) : null,
+      photoIds: photos.photos.map((p) => p.id),
     })
-    return recordMoneyPurchase({ payload, restocked: lines.map((l) => l.target?.id).filter(Boolean) })
+    return recordMoneyPurchase({ payload, restocked: lines.map((l) => l.target?.id).filter(Boolean), afterFailure: failed.current })
   }
 
   const managedRow = rows.find((r) => r.key === managing)
@@ -282,11 +311,13 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
         />
       )}
 
-      <Card className="space-y-3" data-unsaved={rows.some((r) => r.name || r.priceText) ? '' : undefined}>
+      {viewing && <PhotoViewer photo={viewing} onClose={() => setViewing(null)} />}
+
+      <Card className="space-y-3" data-unsaved={photos.photos.length || photos.uploading || rows.some((r) => r.name || r.priceText) ? '' : undefined}>
         <div className="flex justify-between items-center">
           <p className="text-xs font-bold text-[var(--color-primary)] uppercase">Add an expense</p>
           {onClose && (
-            <button type="button" onClick={onClose} aria-label="Close" className="text-[var(--color-icon-muted)] hover:text-[var(--color-text)] p-1">
+            <button type="button" onClick={cancel} aria-label="Close" className="text-[var(--color-icon-muted)] hover:text-[var(--color-text)] p-1">
               <X size={16} />
             </button>
           )}
@@ -353,6 +384,28 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
 
         {rows.length > 1 && <PurchaseDiscountBox coupon={coupon} onChange={setCoupon} priced={priced} names={lines.map((l) => l.row.name.trim())} />}
 
+        <div className="space-y-2">
+          <p className="text-[10px] font-bold uppercase text-[var(--color-text-muted)]">Receipt (optional)</p>
+          <div className="flex items-center gap-2 flex-wrap">
+            {photos.photos.map((photo) => (
+              <div key={photo.id} className="flex items-center">
+                <PhotoThumb photo={photo} onOpen={setViewing} />
+                <button
+                  type="button"
+                  onClick={() => photos.remove(photo)}
+                  disabled={busy}
+                  aria-label="Remove this receipt photo"
+                  className="w-9 h-9 flex items-center justify-center text-[var(--color-icon-muted)] hover:text-rose-400 disabled:opacity-40"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ))}
+            <PhotoPicker onFile={(file) => photos.add(file, date || localDateString())} disabled={busy || photos.uploading} />
+          </div>
+          {photos.uploading && <p className="text-[11px] text-[var(--color-text-muted)]">Uploading…</p>}
+        </div>
+
         <div className="flex items-baseline justify-between border-t border-[var(--color-border)] pt-2">
           <span className="text-xs text-[var(--color-text-muted)]">
             {plain ? '1 expense' : `${rows.length} item${rows.length === 1 ? '' : 's'} · one purchase`}
@@ -367,11 +420,11 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
         )}
         <div className="flex gap-2">
           {onClose && (
-            <Button type="button" variant="ghost" onClick={onClose} className="flex-1">
+            <Button type="button" variant="ghost" onClick={cancel} className="flex-1">
               Cancel
             </Button>
           )}
-          <Button type="button" onClick={save} disabled={busy} className="flex-1">
+          <Button type="button" onClick={save} disabled={busy || photos.uploading} className="flex-1">
             <Plus size={16} /> {busy ? 'Saving…' : plain ? `Add expense · ${money(total)}` : `Save purchase · ${money(total)}`}
           </Button>
         </div>
@@ -395,6 +448,9 @@ function ItemRow({ index, line, listEntry, similarEntry, ask, tried, optionLabel
   // "Add to HOME" is off and can't be turned on, and there is no 1×.
   const locked = Boolean(line.lock)
   const home = line.home
+  // Hidden while the row isn't added to HOME, except when that category is
+  // what locks the row: then it must be possible to correct it (K274).
+  const showHomeCategory = home || line.lock?.source === 'home'
   const entryNote = listEntryNote(line, listEntry)
   const label = (what) => (single ? what : `${what} of item ${index + 1}`)
   const badNumber = [row.priceText, row.quantityText, row.minText].find((t) => decimalProblem(t)) ?? ''
@@ -445,7 +501,7 @@ function ItemRow({ index, line, listEntry, similarEntry, ask, tried, optionLabel
           options={ask.similar.map(({ item, via }) => ({ item, via, label: optionLabel(item, via) }))}
           more={ask.more}
           onPick={(item, via) => onName(via ?? item.name, { word: row.name.trim(), itemId: item.id })}
-          onCreateNew={() => onChange({ similarAnswer: exactKey(row.name), firstWord: row.firstWord || row.name.trim() })}
+          onCreateNew={() => onChange({ similarAnswer: exactKey(row.name), firstWord: row.firstWord || row.name.trim(), addToHome: true })}
           scroll={false}
         />
       )}
@@ -483,20 +539,22 @@ function ItemRow({ index, line, listEntry, similarEntry, ask, tried, optionLabel
       />
       <LineDiscountNotes priced={line.priced} />
 
-      <div>
-        <p className="text-[10px] font-bold uppercase text-[var(--color-text-muted)] mb-1">HOME item category</p>
-        <CategoryFields
-          categoryId={row.categoryId}
-          subcategoryId={row.subcategoryId}
-          parents={parents}
-          subsByParent={subsByParent}
-          onAddCategory={onAddCategory}
-          onAddSubcategory={onAddSubcategory}
-          onChange={(pick) => onChange({ categoryId: pick.categoryId, subcategoryId: pick.subcategoryId, categoryTouched: true, suggested: false })}
-          suggested={row.suggested}
-          labels={false}
-        />
-      </div>
+      {showHomeCategory && (
+        <div>
+          <p className="text-[10px] font-bold uppercase text-[var(--color-text-muted)] mb-1">HOME item category</p>
+          <CategoryFields
+            categoryId={row.categoryId}
+            subcategoryId={row.subcategoryId}
+            parents={parents}
+            subsByParent={subsByParent}
+            onAddCategory={onAddCategory}
+            onAddSubcategory={onAddSubcategory}
+            onChange={(pick) => onChange({ categoryId: pick.categoryId, subcategoryId: pick.subcategoryId, categoryTouched: true, suggested: false })}
+            suggested={row.suggested}
+            labels={false}
+          />
+        </div>
+      )}
 
       <div>
         <p className="text-[10px] font-bold uppercase text-[var(--color-text-muted)] mb-1">Budget category</p>
@@ -514,7 +572,7 @@ function ItemRow({ index, line, listEntry, similarEntry, ask, tried, optionLabel
             <Wand2 size={12} className="text-[var(--color-accent)]" /> Budget category suggested from the name — change it if it's wrong (it will be remembered).
           </p>
         ) : (
-          !row.budgetTouched && row.categoryId && budgetId && <p className="text-[10px] text-[var(--color-text-muted)] mt-1">From the HOME category's budget mapping — change it if needed.</p>
+          showHomeCategory && !row.budgetTouched && row.categoryId && budgetId && <p className="text-[10px] text-[var(--color-text-muted)] mt-1">From the HOME category's budget mapping — change it if needed.</p>
         )}
       </div>
 

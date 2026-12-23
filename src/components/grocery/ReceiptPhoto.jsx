@@ -16,7 +16,7 @@ export function PhotoPicker({ onFile, compact = false, disabled = false }) {
   }
   const button = cn(
     'flex items-center justify-center gap-1.5 rounded-2xl border border-[var(--color-border)] font-bold text-[var(--color-text)] bg-[var(--color-surface-soft)] disabled:opacity-40',
-    compact ? 'p-2 text-[11px]' : 'px-3 py-2.5 text-xs flex-1'
+    compact ? 'p-2 min-h-9 min-w-9 text-[11px]' : 'px-3 py-2.5 text-xs flex-1'
   )
   return (
     <div className={cn('flex gap-2', compact ? '' : 'w-full')}>
@@ -88,10 +88,34 @@ export function PhotoView({ photo, className }) {
   )
 }
 
-// Full screen: the photo, with replace, move to another day, delete and
-// "Check prices".
-export function PhotoViewer({ photo, onClose, onReplace, onMove, onDelete, onCheckPrices }) {
+const viewerButton = 'flex flex-col items-center gap-1 py-2 rounded-xl bg-white/10'
+
+// Full screen: the photo, with "Check prices", replace, move to another day
+// and delete — only the ones it is given.
+export function PhotoViewer({ photo, onClose, onReplace = null, onMove = null, onDelete = null, onCheckPrices = null }) {
   const replace = useRef(null)
+  const buttons = [
+    onCheckPrices && (
+      <button key="check" type="button" onClick={() => onCheckPrices(photo)} className={viewerButton}>
+        <ListChecks size={18} /> Check prices
+      </button>
+    ),
+    onReplace && (
+      <button key="replace" type="button" onClick={() => replace.current?.click()} className={viewerButton}>
+        <RefreshCw size={18} /> Replace
+      </button>
+    ),
+    onMove && (
+      <button key="move" type="button" onClick={() => onMove(photo)} className={viewerButton}>
+        <Calendar size={18} /> Change day
+      </button>
+    ),
+    onDelete && (
+      <button key="delete" type="button" onClick={() => onDelete(photo)} className={cn(viewerButton, 'text-rose-300')}>
+        <Trash2 size={18} /> Delete
+      </button>
+    ),
+  ].filter(Boolean)
   return (
     <div className="fixed inset-0 z-40 bg-black/90 flex flex-col pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
       <div className="flex items-center justify-between gap-2 p-3">
@@ -101,31 +125,22 @@ export function PhotoViewer({ photo, onClose, onReplace, onMove, onDelete, onChe
         </button>
       </div>
       <PhotoView photo={photo} className="flex-1 mx-3" />
-      <div className="grid grid-cols-4 gap-2 p-3 text-[11px] font-bold text-white">
-        <button type="button" onClick={() => onCheckPrices(photo)} className="flex flex-col items-center gap-1 py-2 rounded-xl bg-white/10">
-          <ListChecks size={18} /> Check prices
-        </button>
-        <button type="button" onClick={() => replace.current?.click()} className="flex flex-col items-center gap-1 py-2 rounded-xl bg-white/10">
-          <RefreshCw size={18} /> Replace
-        </button>
-        <button type="button" onClick={() => onMove(photo)} className="flex flex-col items-center gap-1 py-2 rounded-xl bg-white/10">
-          <Calendar size={18} /> Change day
-        </button>
-        <button type="button" onClick={() => onDelete(photo)} className="flex flex-col items-center gap-1 py-2 rounded-xl bg-white/10 text-rose-300">
-          <Trash2 size={18} /> Delete
-        </button>
+      <div className="grid gap-2 p-3 text-[11px] font-bold text-white" style={{ gridTemplateColumns: `repeat(${buttons.length || 1}, minmax(0, 1fr))` }}>
+        {buttons}
       </div>
-      <input
-        ref={replace}
-        type="file"
-        accept="image/*,application/pdf"
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          e.target.value = ''
-          if (file) onReplace(photo, file)
-        }}
-      />
+      {onReplace && (
+        <input
+          ref={replace}
+          type="file"
+          accept="image/*,application/pdf"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0]
+            e.target.value = ''
+            if (file) onReplace(photo, file)
+          }}
+        />
+      )}
     </div>
   )
 }

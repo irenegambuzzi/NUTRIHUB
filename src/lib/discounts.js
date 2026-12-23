@@ -169,6 +169,38 @@ export function couponFields(priced) {
 export const lineDiscount = (line) =>
   line?.item_discount_kind && Number(line.item_discount_value) > 0 ? { kind: line.item_discount_kind, value: Number(line.item_discount_value) } : null
 
+// The normal price that a percentage brings to exactly `paid` (to the cent),
+// or null when none does (100 %). Going up one cent at a time, what is paid
+// goes up by 0 or 1 cent, so there always is one next to the plain division.
+function listBeforePercent(paid, discount) {
+  const left = 1 - discount.value / 100
+  if (!(left > 0)) return null
+  const start = Math.round((paid / left) * 100)
+  for (let off = 0; off <= Math.ceil(1 / left) + 1; off++) {
+    for (const cents of [start - off, start + off]) {
+      if (cents >= 0 && applyDiscount(cents / 100, discount) === paid) return cents / 100
+    }
+  }
+  return null
+}
+
+// A saved purchase line whose paid amount is corrected afterwards (plan 9S,
+// K266): the columns of shopping_trip_items to write. "Normal price − own
+// discount − part of the coupon = paid" stays true: the part of the coupon
+// and the discount stay as they were, the normal price follows. A discount
+// of 100 % can't give anything that was paid, so it goes. A line without a
+// normal price (an old purchase) stays without one.
+export function correctedLine(line, paid) {
+  const line_total = round2(Number(paid))
+  if (line.list_total == null) return { line_total }
+  const afterItem = round2(line_total + (Number(line.coupon_share) || 0))
+  const discount = lineDiscount(line)
+  if (!discount) return { line_total, list_total: afterItem }
+  if (discount.kind === 'amount') return { line_total, list_total: round2(afterItem + round2(discount.value)) }
+  const list = listBeforePercent(afterItem, discount)
+  return list === null ? { line_total, list_total: afterItem, item_discount_kind: null, item_discount_value: null } : { line_total, list_total: list }
+}
+
 // What a line says about its price once it has a discount and/or a part of
 // the coupon — the same words while typing and in the saved purchase:
 //   coupon only      "€120.00 → €90.00 (coupon −€30.00)"
