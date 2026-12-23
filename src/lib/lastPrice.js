@@ -75,9 +75,8 @@ export function lastPriceFor(name, { tripLines = [], orders = [], pantryItems = 
 const likeExact = (name) => name.trim().replace(/[\\%_]/g, (c) => `\\${c}`)
 
 // The newest purchase lines with this name, from the database (the phone
-// keeps no copy of every purchase). [] when offline or on any error:
-// the other sources still fill in.
-export async function fetchTripLines(name) {
+// keeps no copy of every purchase). null when offline or on any error.
+export async function readTripLines(name) {
   if (!normName(name)) return []
   try {
     const { data, error } = await supabase
@@ -86,11 +85,14 @@ export async function fetchTripLines(name) {
       .ilike('name', likeExact(name))
       .order('created_at', { ascending: false })
       .limit(3)
-    return error ? [] : data ?? []
+    return error ? null : data ?? []
   } catch {
-    return []
+    return null
   }
 }
+
+// The same, with [] when they can't be read: the other sources still fill in.
+export const fetchTripLines = async (name) => (await readTripLines(name)) ?? []
 
 // The names an item was last bought under (its purchase lines, newest
 // first), for the name chips of Confirm purchase (plan 9N, K56). [] when

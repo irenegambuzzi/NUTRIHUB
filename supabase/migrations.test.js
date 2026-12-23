@@ -7287,15 +7287,19 @@ describe('9P: "Reopen purchase" / "Undo" never loses a card — the real 032 fun
 
   // A small PostgREST look-alike over PGlite, as the household member.
   function from(table) {
-    const st = { op: 'select', cols: '*', where: [], params: [], patch: null, rows: null, returning: false, order: null, limit: null, single: false, filtered: false }
+    const st = { op: 'select', cols: '*', where: [], params: [], patch: null, rows: null, returning: false, order: null, limit: null, offset: 0, single: false, filtered: false, conflict: 'id' }
     const p = (v) => (st.params.push(v), `$${st.params.length}`)
     const b = {
       select: (cols = '*') => (st.op === 'select' ? (st.cols = cols) : (st.returning = true), b),
       insert: (r) => ((st.op = 'insert'), (st.rows = [r].flat()), b),
-      upsert: (r) => ((st.op = 'upsert'), (st.rows = [r].flat()), b),
+      upsert: (r, { onConflict = 'id' } = {}) => ((st.op = 'upsert'), (st.rows = [r].flat()), (st.conflict = onConflict), b),
       update: (patch) => ((st.op = 'update'), (st.patch = patch), b),
       delete: () => ((st.op = 'delete'), b),
       eq: (c, v) => ((st.filtered = true), st.where.push(`${c} = ${p(v)}`), b),
+      // For the draft of "Confirm purchase" (plan 9Q), filled by reopenTrip.
+      like: (c, v) => ((st.filtered = true), st.where.push(`${c} like ${p(v)}`), b),
+      lte: (c, v) => ((st.filtered = true), st.where.push(`${c} <= ${p(v)}`), b),
+      range: (first, last) => ((st.offset = first), (st.limit = last - first + 1), b),
       is: (c, v) => ((st.filtered = true), st.where.push(`${c} is ${v === null ? 'null' : v ? 'true' : 'false'}`), b),
       in: (c, list) => ((st.filtered = true), st.where.push(list.length ? `${c} in (${list.map(p).join(',')})` : 'false'), b),
       not: (c, _op, v) => ((st.filtered = true), st.where.push(`${c} is not ${v === null ? 'null' : v ? 'true' : 'false'}`), b),
@@ -7314,22 +7318,25 @@ describe('9P: "Reopen purchase" / "Undo" never loses a card — the real 032 fun
     async function run() {
       const where = st.where.length ? ` where ${st.where.join(' and ')}` : ''
       const statements = []
-      if (st.op === 'select') statements.push(`select ${st.cols} from ${table}${where}${st.order ? ` order by ${st.order}` : ''}${st.limit ? ` limit ${st.limit}` : ''}`)
+      if (st.op === 'select') statements.push(`select ${st.cols} from ${table}${where}${st.order ? ` order by ${st.order}` : ''}${st.limit ? ` limit ${st.limit} offset ${st.offset}` : ''}`)
       else if (st.op === 'delete') statements.push(`delete from ${table}${where} returning *`)
       else if (st.op === 'update') statements.push(`update ${table} set ${Object.keys(st.patch).map((k) => `${k} = ${p(st.patch[k])}`).join(', ')}${where} returning *`)
       else {
         for (const r of st.rows) {
+          // Each row is a statement with its own parameters.
+          st.params = []
           const keys = Object.keys(r)
           const vals = keys.map((k) => p(typeof r[k] === 'object' && r[k] !== null ? JSON.stringify(r[k]) : r[k]))
-          const conflict = st.op === 'upsert' ? ` on conflict (id) do update set ${keys.map((k) => `${k} = excluded.${k}`).join(', ')}` : ''
-          statements.push(`insert into ${table} (${keys.join(',')}) values (${vals.join(',')})${conflict} returning *`)
+          const conflict = st.op === 'upsert' ? ` on conflict (${st.conflict}) do update set ${keys.map((k) => `${k} = excluded.${k}`).join(', ')}` : ''
+          statements.push([`insert into ${table} (${keys.join(',')}) values (${vals.join(',')})${conflict} returning *`, st.params])
         }
       }
       try {
         const out = []
-        for (const s of statements) {
+        for (const statement of statements) {
+          const [s, params] = Array.isArray(statement) ? statement : [statement, st.params]
           const used = (s.match(/\$\d+/g) ?? []).reduce((m, x) => Math.max(m, Number(x.slice(1))), 0)
-          out.push(...(await d.query(s, st.params.slice(0, used))).rows)
+          out.push(...(await d.query(s, params.slice(0, used))).rows)
         }
         if (st.op !== 'select' && !st.returning) return { data: null, error: null }
         return { data: st.single ? out[0] ?? null : out, error: null }

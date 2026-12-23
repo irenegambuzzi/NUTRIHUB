@@ -15,18 +15,29 @@ import { formatTypedDate, maskTypedDate, parseTypedDate } from '../../lib/dateIn
 // `onValidity(false)` tells the form not to save, so the old value is never
 // saved by mistake. A `required` field has no remove button, and empty
 // counts as not valid.
-export function DateField({ value, onChange, onValidity, label, required = false, id, className, autoFocus, checkSignal = 0 }) {
-  const [text, setText] = useState(() => formatTypedDate(value))
+// `draftText` / `onDraftText(text)` (optional): a text that isn't a real
+// date yet, kept by the form as typed, so it is still there (and still holds
+// back saving) when the form is opened again.
+export function DateField({ value, onChange, onValidity, label, required = false, id, className, autoFocus, checkSignal = 0, draftText = '', onDraftText }) {
+  const [text, setText] = useState(() => draftText || formatTypedDate(value))
   const [error, setError] = useState('')
   const [seen, setSeen] = useState(value)
+  const [seenDraft, setSeenDraft] = useState(draftText)
   const errorId = useId()
 
   // The value changed from outside (calendar, remove, a form reset): the
   // text follows.
   if (seen !== value) {
     setSeen(value)
-    setText(formatTypedDate(value))
+    setText(draftText || formatTypedDate(value))
     setError('')
+  }
+  // The same for the text that isn't a date yet: typed on another device, or
+  // taken away there. What is typed here is on screen already.
+  if (seenDraft !== draftText) {
+    setSeenDraft(draftText)
+    if (draftText && draftText !== text) setText(draftText)
+    else if (!draftText && text === seenDraft) setText(formatTypedDate(value))
   }
 
   // Whether the text is a real date (or empty, when a date isn't required);
@@ -60,7 +71,7 @@ export function DateField({ value, onChange, onValidity, label, required = false
     if (iso) {
       setSeen(iso)
       onChange(iso)
-    }
+    } else onDraftText?.(next)
   }
 
   const finish = () => {

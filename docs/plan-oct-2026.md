@@ -44,6 +44,8 @@ Contents
      shared bank account; K200–K241, prompts 1, 2 and 2b as built (SQL 033),
      prompt 3 "Change purchase ▾" as built (SQL 034), the household's manual
      steps (18–19/11), prompts 3c and 3d as built
+   - 9Q. Confirm purchase draft (K304 B, as built; no SQL): what is typed on
+     "Confirm purchase" is kept on all devices, and Reopen / Undo gives it back
 10. Risks and decisions
 
 ---
@@ -7663,6 +7665,108 @@ subsection.
 
 Tests: 145 files, 2764 → 2765 tests (one new). Lint: only the old warning
 `supabase/migrations.test.js:538`. Build ok. No file in `supabase/` changed.
+
+---
+
+### 9Q. Confirm purchase draft (K304 B, as built; code and tests only, no SQL)
+
+**Decision K304 B.** What is typed on SHOP "Confirm purchase" is kept in the
+database and shows live on every device. It is no longer lost when the screen
+closes, the app loads again, or another device opens it. "Reopen purchase" and
+"Undo" of a SHOP purchase give back everything typed for it. No new table, SQL
+or package: the existing `household_settings` (`key`, `value`, `updated_at`)
+is used, only its keys starting `confirm_draft:`. Next decision number: K316.
+
+**What is kept, one row per field** (`src/lib/confirmDraft.js`):
+
+| Key after `confirm_draft:` | What |
+|---|---|
+| `p:date`, `p:shop`, `p:coupon` | the shopping day (only when changed), store, coupon |
+| `p:photo:<photo>` | an attached receipt photo |
+| `c:<card>:<field>` | `later` (Not in this trip), `name`, `discount`, `discard`, `expiryDate`, `pack`, `newUnit`, `typed` (total typed by hand), `fill` (a total from the last price of the name, with the opening price), `quantityText` / `totalText` (only text that isn't a number) |
+| `c:<card>:n:<line>:<field>` | one more name line (`<line>` a uuid): `line` (order, first unit), `name`, `quantity`, `unit`, `total` (with how it was filled in), `discount`, `pack` |
+| `c:<card>:gone:<line>` | that line was removed |
+
+The value is `{ v, w }`: what was typed, and which write it was. Quantity,
+unit, price and payer stay on `grocery_items` and are not kept twice. The
+trip id is not kept: still one per opened screen.
+
+**How it works** (`src/lib/draftSync.js`, `src/hooks/useConfirmDraft.js`)
+
+- Every change shows at once, is written on the device at once, and is sent
+  0.6 s later, or right away when a field is left, the screen closes or the
+  app goes to the background (`visibilitychange`, `pagehide`). A card's
+  quantity and total being typed are saved then too.
+- Different fields never overwrite each other; for the same field the last
+  write wins. News that is older than this device's own newest write of a field
+  is passed over until its echo is seen (10 s at most). A focused field
+  keeps what is typed until it is left.
+- A name line exists only through its own `line` row and while it has no
+  `gone` mark, so a late write never brings a removed line back.
+- `createTableStore` got `idKey` (default `id`), `ignore` and `isFresh()`; the
+  other lists behave as before.
+- Opening the screen changes no price: a last price is looked up only after a
+  name, quantity or unit was changed on this device, and a total isn't emptied
+  while that price isn't known (`useLastPrice(name, { wait: true })`).
+- Without signal the changes wait on the device, apart from the offline
+  queue, so they don't hold back the reload of other lists. The line under the
+  title says so; no toast. A refused save shows one toast and is tried again
+  every 15 s. The logout warning counts these changes too.
+- After Confirm: the purchase's fields and those of the cards bought are
+  deleted; a card that stays keeps its own, without "Not in this trip". A
+  Confirm that fails deletes nothing.
+- Cleaning up, each time the screen opens and only on rows just read from the
+  database: cards bought or deleted; and the purchase's own fields when every
+  card in the cart went in after their last change. A delete only takes rows
+  not changed since they were read. A card only taken out of the cart keeps its
+  draft. Confirm waits until this is done ("Reading what was typed for this
+  purchase…").
+- Under the title: "Draft saved on all devices", "Saving…", "Not saved yet —
+  offline" or "Not saved yet — trying again", and "Clear draft" (asks first;
+  the cards, their prices and the photos in Receipts stay).
+
+**Reopen / Undo of a SHOP purchase** (`src/hooks/usePurchase.js`)
+
+- The purchase, its lines and its photos are read before
+  `reopen_shopping_trip`. After it the cards go into the cart in receipt order
+  (`position`), behind the cards already there, and the draft is filled: day,
+  store, coupon, photos, names, lines 2…N with their normal price as a total
+  typed by hand, discounts, and the pack size or home unit when it follows
+  exactly from what was saved. What an old purchase didn't record stays
+  empty. Expired stock is asked again.
+- A card whose own quantity and price no longer give its normal price on the
+  receipt gets the receipt's, so the total is the same to the cent.
+- A day, store or coupon already typed for the cart stays, and a toast says
+  so. The draft of other cards isn't touched.
+- If the filling fails, the Reopen stays and a toast lists what to type again.
+- On this device Confirm waits until the filling is done.
+- MONEY and merged purchases are as before.
+
+**Edge cases**
+
+- Closing within about half a second of typing a name, before its last price
+  is found, leaves that line's total empty.
+- An emptied shopping day shows the last valid day when opened again.
+- Other cards already in the cart count in the total after a Reopen, and a
+  kept coupon (not the purchase's own) gives another total: the toast says to
+  check it.
+- A device still on an older app version doesn't see the draft and doesn't
+  delete it; the cleaning up above takes care of it.
+- A card's quantity or total kept on the device for lack of signal is only
+  saved while that card isn't bought.
+
+**Tests.** New: `src/lib/confirmDraft.test.js` (the rules),
+`supabase/confirmDraft.test.jsx` (the real screen, hooks and stores over the
+real SQL in PGlite: 5 names with discounts and a coupon closed, opened and
+reloaded; two devices; offline and refused; left-over drafts; "Clear draft"; two
+trips; Confirm → Reopen → Confirm with the same total, stock, expenses, names
+and order; `ai_suggestions` checked after every test) and its helper
+`supabase/postgrest.fixture.js`. Added to `tableStore.test.js` and
+`DateField.test.jsx`. In `supabase/migrations.test.js` only the PostgREST
+look-alike of the 9P block learned `like`, `lte`, `range` and `onConflict`,
+which Reopen now uses; no expectation changed. 146 files, 2784 → 148 files,
+2829 tests. Lint: only the old warning `supabase/migrations.test.js:538`.
+Build ok. Not looked at in a real browser or on an iPhone.
 
 ---
 

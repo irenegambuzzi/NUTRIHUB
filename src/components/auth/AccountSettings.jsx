@@ -5,6 +5,7 @@ import { Input, Label } from '../ui/Field'
 import { HOUSEHOLD_EMAIL, MIN_PASSWORD_LENGTH, changePassword, logOut } from '../../lib/auth'
 import { confirmDialog, showToast } from '../../lib/feedback'
 import { flush, getQueue } from '../../lib/offlineQueue'
+import { confirmDraft } from '../../lib/draftSync'
 import { isOffline } from '../../lib/connection'
 
 // Account: change the shared password, and log this device out.
@@ -31,7 +32,8 @@ export function AccountSettings() {
   // try to send them first, and warn if some are still waiting.
   const handleLogOut = async () => {
     if (getQueue().length && !isOffline()) await flush()
-    const waiting = getQueue().length
+    if (confirmDraft.waiting() && !isOffline()) await confirmDraft.flush()
+    const waiting = getQueue().length + confirmDraft.waiting()
     if (waiting) {
       const anyway = await confirmDialog({
         title: 'Changes not sent yet',

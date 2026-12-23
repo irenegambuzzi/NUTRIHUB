@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Check, Plus, Trash2, X } from 'lucide-react'
 import { DateField } from '../ui/DateField'
 import { Label, Select } from '../ui/Field'
@@ -19,10 +19,12 @@ import { SearchBox } from '../ui/SearchBox'
 import { cardMatchesSearch } from '../../lib/grocerySearch'
 import { cn } from '../../lib/cn'
 import { ACCOUNT_OPTIONS, chosenPayer } from '../../lib/payers'
-import { showToast } from '../../lib/feedback'
+import { confirmDialog, showToast } from '../../lib/feedback'
+import { isOffline } from '../../lib/connection'
+import { cardKey, draftCard, goneKey, lineFields, lineKey, linePrefix, newestInCart, photoKey, tripKey } from '../../lib/confirmDraft'
 import { decimalProblem, parseDecimal } from '../../lib/decimal'
 import { formatUnitPrice, money } from '../../lib/pricing'
-import { cardStock, editPatch, editedItem, emptyNameLine, expiryOncePerItem, laterNameLine, namePriceTotal, newNameOnce, purchaseLine, purchasePricing, twiceProblems } from '../../lib/purchase'
+import { cardChanges, cardStock, editPatch, editedItem, expiryOncePerItem, laterNameLine, namePriceTotal, newNameOnce, purchaseLine, purchasePricing, twiceProblems } from '../../lib/purchase'
 import { cardTitle, nameChips, otherNames } from '../../lib/itemNames'
 import { exactKey } from '../../lib/similarItems'
 import { useLastPrice } from '../../hooks/useLastPrice'
@@ -33,6 +35,8 @@ import { findMismatches, suggestionChange } from '../../lib/receiptMatch'
 import { localDateString, parseLocalDate } from '../../lib/week'
 import { usePurchase } from '../../hooks/usePurchase'
 import { useReceiptPhotos } from '../../hooks/useReceiptPhotos'
+import { useConfirmDraft } from '../../hooks/useConfirmDraft'
+import { useShops } from '../../hooks/useShops'
 import { checkExpenseParts, refuseUnknownParts, useExpensePartsReady } from '../../hooks/useExpenseParts'
 import { checkNewItemUnits, useNewItemUnitsReady } from '../../hooks/useNewItemUnits'
 import { round2 } from '../../lib/discounts'
@@ -43,8 +47,11 @@ import { SHARED, checkSplit, emptySplit, payerLabel, spreadParts } from '../../l
 // an optional receipt photo. Questions about single items (pack size,
 // expired stock) are answered here. Nothing is saved to the pantry,
 // history or expenses until "Confirm purchase" — then all of it at once,
-// with exactly the values on screen: edits are kept here as typed and
-// saved to the grocery entries just before confirming.
+// with exactly the values on screen.
+// Nothing typed is lost before that (plan 9Q): quantity, unit, price and
+// payer are saved on the grocery entries, everything else in the draft of
+// the purchase (`draft`, lib/draftSync.js confirmDraft: live on every
+// device; without it only in memory, on this screen).
 //
 // One confirmation is one shopping trip, at one store (chosen once, for
 // every item). With `splitTrips` (supabase/021) items can be left out of
@@ -79,11 +86,11 @@ import { SHARED, checkSplit, emptySplit, payerLabel, spreadParts } from '../../l
 // card of a normal HOME item, or of a new one, has a name on its own line
 // and "+ Add another name" for more lines of that item, each with its own
 // name, quantity, price and discount (lib/purchase.js laterNameLine). Lines
-// 2…N exist only on this screen (K52) and are paid like line 1 (K92).
+// 2…N exist only in the draft (K52) and are paid like line 1 (K92).
 // Expired stock is asked about once per item (K71). `homeCategories` ({
 // parents, subsByParent }) lets a new name that looks durable be pointed out.
 // Line 1 under another name takes that name's last price (K98) until its
-// total is typed by hand on this screen; a new name is used once per
+// total is typed by hand; a new name is used once per
 // purchase (K101).
 // Search (plan 9P, K201–K203): "Search this purchase…" above the first card
 // hides the cards whose shown texts (title, the small card name under it,
@@ -94,7 +101,7 @@ import { SHARED, checkSplit, emptySplit, payerLabel, spreadParts } from '../../l
 // Confirm first checks the database cart (K214): cards in the cart there
 // that this screen didn't show are put on it and named above the button,
 // and nothing is confirmed until it is pressed again.
-export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf, updatePricing, updatePayer, updateCategory = null, toggleCart, onClose, openOrderOf = () => null, onCancelOrder = () => {}, splitTrips = false, durableBudgetOf = () => false, partsReady, checkParts = checkExpenseParts, unitsReady, checkUnits = checkNewItemUnits, namesReady = false, homeCategories = null }) {
+export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf, updatePricing, updatePayer, updateCategory = null, toggleCart, onClose, openOrderOf = () => null, onCancelOrder = () => {}, splitTrips = false, durableBudgetOf = () => false, partsReady, checkParts = checkExpenseParts, unitsReady, checkUnits = checkNewItemUnits, namesReady = false, homeCategories = null, draft: sharedDraft = null }) {
   const { confirmPurchase } = usePurchase()
   const partsFound = useExpensePartsReady()
   const unitsFound = useNewItemUnitsReady()
@@ -102,7 +109,21 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
   // One id per purchase: pressing Confirm again after a dropped connection
   // can't save it twice.
   const [tripId] = useState(() => crypto.randomUUID())
-  const [date, setDate] = useState(localDateString)
+  const [today] = useState(localDateString)
+  // What is typed (lib/confirmDraft.js readDraft), and the cards with what
+  // couldn't be saved on them yet. `leaving`: what the screen still has to
+  // save when it closes or the app goes to the background.
+  const leaving = useRef(null)
+  const { draft, typed, status, ready: draftReady, cardPatches } = useConfirmDraft(sharedDraft, leaving)
+  const cards = useMemo(() => (cardPatches.size ? cartItems.map((item) => ({ ...item, ...cardPatches.get(item.id) })) : cartItems), [cartItems, cardPatches])
+  const draftOf = (cardId) => draftCard(typed, cardId)
+  // The fields of the purchase are never dated before the newest card in the
+  // cart (lib/confirmDraft.js newestInCart).
+  const putTrip = (key, value) => draft.put(key, value, newestInCart(cartItems))
+  const putCard = (cardId, field, value) => {
+    if (JSON.stringify(draftOf(cardId)[field] ?? null) !== JSON.stringify(value)) draft.put(cardKey(cardId, field), value)
+  }
+  const date = typed.trip.date?.iso || today
   // Typed dates that aren't real dates yet (the shopping day, or the new
   // expiry date of an item, by key): confirming waits until they are fixed.
   const [badDates, setBadDates] = useState(() => new Set())
@@ -132,28 +153,28 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
     []
   )
   const reportTripDate = useCallback((ok) => reportDate('trip', ok), [reportDate])
-  const [shopId, setShopId] = useState('')
+  // A store deleted since it was chosen counts as none.
+  const { ready: shopsReady, byId: shopById } = useShops()
+  const shopId = typed.trip.shop && !(shopsReady && !shopById.has(typed.trip.shop)) ? typed.trip.shop : ''
   // Items kept in the cart for another trip.
-  const [later, setLater] = useState(() => new Set())
-  const inTrip = (item) => !later.has(item.id) && !openOrderOf(item)
-  const toggleLater = (id) =>
-    setLater((prev) => {
-      const next = new Set(prev)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
-  const [answers, setAnswers] = useState({})
-  // The name typed on each card's own line, and the drafts of its lines
-  // 2…N (card id → [draft]), with a key per line for this screen.
-  const [typedNames, setTypedNames] = useState({})
-  const [nameLines, setNameLines] = useState({})
-  const nextKey = useRef(1)
-  // Discounts typed on the screen: by item id { kind, text }, and the
-  // coupon of the whole purchase.
-  const [discounts, setDiscounts] = useState({})
-  const [coupon, setCoupon] = useState({ kind: 'amount', text: '' })
+  const inTrip = (item) => !(splitTrips && draftOf(item.id).later) && !openOrderOf(item)
+  // What was typed for each card and each of its lines 2…N (by card id, or
+  // `card id:line key`), as lib/purchase.js takes it: the answers to their
+  // questions and their discounts; and the coupon of the whole purchase.
+  const answers = {}
+  const discounts = {}
+  for (const { id } of cards) {
+    const { discard, expiryDate, pack, newUnit, discount, lines: later } = draftOf(id)
+    answers[id] = { discard, expiryDate: expiryDate?.iso || null, pack, newUnit }
+    if (discount) discounts[id] = discount
+    for (const line of later) {
+      answers[`${id}:${line.key}`] = { pack: line.pack }
+      if (line.discount) discounts[`${id}:${line.key}`] = line.discount
+    }
+  }
+  const coupon = typed.trip.coupon ?? { kind: 'amount', text: '' }
   const [split, setSplit] = useState(emptySplit)
-  const [photoIds, setPhotoIds] = useState([])
+  const { photoIds } = typed.trip
   const [busy, setBusy] = useState(false)
   // What the check at Confirm found while it wasn't known.
   const [checked, setChecked] = useState(null)
@@ -161,42 +182,118 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
   // The same for supabase/030 (the new item's unit).
   const [unitsChecked, setUnitsChecked] = useState(null)
   const unitsKnown = unitsReady ?? unitsFound ?? unitsChecked
-  // Edits by item id ({ quantity, unit, total, payer }). Also kept in a ref,
-  // so Confirm pressed while a field is still focused sees the last digit.
+  // Edits by item id ({ quantity, unit, total, payer }), shown until the
+  // card itself has them. Also kept in a ref, so Confirm pressed while a
+  // field is still focused sees the last digit. They are saved on the card
+  // when its field is left, a moment after the typing stops, and when the
+  // screen closes.
   const [edits, setEdits] = useState({})
   const editsRef = useRef(edits)
+  const saveTimer = useRef(null)
+  const settled = useRef(new Set())
+  const written = useRef([])
+  const savesRunning = useRef(new Map())
+  const boughtIds = useRef(new Set())
   const edit = (itemId, patch) => {
+    settled.current.delete(itemId)
     editsRef.current = { ...editsRef.current, [itemId]: { ...editsRef.current[itemId], ...patch } }
     setEdits(editsRef.current)
+    clearTimeout(saveTimer.current)
+    saveTimer.current = setTimeout(() => leaving.current?.(), SAVE_CARD_AFTER)
   }
 
-  // K98: line 1's total set from the price of its name (card ids), the cards
-  // whose total was typed by hand here (never filled again), and each card's
-  // price as the screen opened, to go back to.
-  const filledPrice = useRef(new Set())
-  const [typedPrice, setTypedPrice] = useState(() => new Set())
+  // Once a card has what was typed here, a later change of it comes from
+  // another device: the last one counts, so it is shown instead. (An echo of
+  // what this screen saved a moment ago is no such change.)
+  useEffect(() => {
+    written.current = written.current.filter((w) => w.until > Date.now())
+    let next = editsRef.current
+    for (const card of cards) {
+      if (!next[card.id]) continue
+      if (!Object.keys(editPatch(card, next[card.id])).length) settled.current.add(card.id)
+      else if (settled.current.has(card.id) && !written.current.some((w) => w.id === card.id && Object.entries(w.patch).every(([k, v]) => card[k] === v))) {
+        settled.current.delete(card.id)
+        next = { ...next }
+        delete next[card.id]
+      }
+    }
+    if (next === editsRef.current) return
+    editsRef.current = next
+    setEdits(next)
+  }, [cards])
+
+  // Saves `patch` on a card, one save at a time per card. Without signal, or
+  // when it fails, it is kept on this device and sent later.
+  const saveCard = (item, patch, total) => {
+    const id = item.id
+    if (!Object.keys(patch).length) return
+    written.current.push(ownWrite(id, patch))
+    if (isOffline() || draft.hasCard(id)) return draft.keepCard(id, patch)
+    const text = JSON.stringify(patch)
+    const before = savesRunning.current.get(id)
+    if (before?.text === text) return
+    const run = async () => {
+      const result = await updatePricing(item, patch, total)
+      if (result?.error) draft.keepCard(id, patch)
+    }
+    const running = { text, done: before ? before.done.then(run) : run() }
+    savesRunning.current.set(id, running)
+    running.done.finally(() => savesRunning.current.get(id) === running && savesRunning.current.delete(id))
+  }
+  const savePayer = async (targets, payer) => {
+    const list = [targets].flat()
+    list.forEach(({ id }) => written.current.push(ownWrite(id, { payer })))
+    const keep = () => list.forEach(({ id }) => draft.keepCard(id, { payer }))
+    if (isOffline() || list.some(({ id }) => draft.hasCard(id))) return keep()
+    const result = await updatePayer(targets, payer)
+    if (result?.error) keep()
+  }
+  // Every edit a card doesn't have yet (never a card just bought), written
+  // down on this device first: the app may be closed the next moment.
+  const saveCards = () => {
+    clearTimeout(saveTimer.current)
+    for (const card of cards) {
+      const change = editsRef.current[card.id]
+      const patch = change && !boughtIds.current.has(card.id) ? editPatch(card, change) : {}
+      if (!Object.keys(patch).length) continue
+      written.current.push(ownWrite(card.id, patch))
+      draft.keepCard(card.id, patch)
+    }
+  }
+  useEffect(() => {
+    leaving.current = saveCards
+  })
+
+  // K98: line 1's total set from the price of its name is kept in the draft
+  // (`fill`: the total, the price it comes from and the card's own price
+  // before it, to go back to), never on the card before Confirm (K103). A
+  // total typed by hand (`typed`) is never filled again.
   const priceFields = (item) => ({ price: item.price ?? null, price_qty: item.price_qty ?? null, price_unit: item.price_unit ?? null })
   const [openingPrice] = useState(() => new Map(cartItems.map((item) => [item.id, priceFields(item)])))
-  const fillPrice = (id, total) => {
-    if (typedPrice.has(id) || (filledPrice.current.has(id) && editsRef.current[id]?.total === total)) return
-    filledPrice.current.add(id)
-    edit(id, { total })
+  const fillPrice = (id, { total, last, name }) => {
+    const { typed: byHand, fill } = draftOf(id)
+    if (byHand) return
+    const card = cards.find((i) => i.id === id)
+    const { price, quantity, unit } = last
+    putCard(id, 'fill', { name, total, last: { price, quantity, unit }, opening: fill?.opening ?? openingPrice.get(id) ?? priceFields(card) })
   }
   // Back to the price of the opening: the card's own when it still has it,
   // else that price for the quantity and unit of now.
   const restorePrice = (item) => {
-    if (typedPrice.has(item.id) || !filledPrice.current.has(item.id)) return
-    const stored = cartItems.find((i) => i.id === item.id) ?? item
-    const opening = openingPrice.get(item.id) ?? priceFields(stored)
-    const same = Object.entries(opening).every(([k, v]) => (stored[k] ?? null) === v)
-    const total = same ? null : totalOf({ ...item, ...opening })
-    if (total === null) filledPrice.current.delete(item.id)
-    if ((editsRef.current[item.id]?.total ?? null) !== total) edit(item.id, { total })
+    const { typed: byHand, fill } = draftOf(item.id)
+    if (byHand || !fill) return
+    const card = cards.find((i) => i.id === item.id) ?? item
+    const same = Object.entries(fill.opening).every(([k, v]) => (card[k] ?? null) === v)
+    putCard(item.id, 'fill', null)
+    const back = !same && totalOf({ ...item, ...fill.opening }) !== null
+    if (back || editsRef.current[item.id]) edit(item.id, { total: null, basis: back ? fill.opening : null })
   }
   const typePrice = (id) => {
-    filledPrice.current.delete(id)
-    if (!typedPrice.has(id)) setTypedPrice((all) => new Set(all).add(id))
+    putCard(id, 'typed', true)
+    putCard(id, 'fill', null)
   }
+  // The edits with a filled-in total of line 1.
+  const withFill = (allEdits, id) => (draftOf(id).fill ? { ...allEdits[id], total: draftOf(id).fill.total } : allEdits[id])
 
   // The search: its text, the cards it shows (null: every card) and the
   // cards that were on the screen when it was worked out. A card that comes
@@ -213,13 +310,13 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
   const confirmRef = useRef(null)
   useEffect(() => () => (confirmRef.current = null), [])
 
-  const itemsFor = (allEdits) => cartItems.map((item) => editedItem(item, allEdits[item.id]))
-  const lineFor = (item) => purchaseLine(item, pantryItems, answers[item.id], { durableBudget: durableBudgetOf(item), unitsReady: unitsKnown, typedName: namesReady ? typedNames[item.id] ?? item.name : undefined })
+  const itemsFor = (allEdits) => cards.map((item) => editedItem(item, withFill(allEdits, item.id)))
+  const lineFor = (item) => purchaseLine(item, pantryItems, answers[item.id], { durableBudget: durableBudgetOf(item), unitsReady: unitsKnown, typedName: namesReady ? draftOf(item.id).name ?? item.name : undefined })
   // The lines of this trip: each card's own line, then its name lines.
   const tripLinesOf = (cards) => {
     const flat = cards
       .filter((l) => inTrip(l.item))
-      .flatMap((first) => [first, ...(first.takesNames ? (nameLines[first.item.id] ?? []).map((draft) => laterNameLine(first, draft, pantryItems, answers[`${first.item.id}:${draft.key}`])) : [])])
+      .flatMap((first) => [first, ...(first.takesNames ? draftOf(first.item.id).lines.map((line) => laterNameLine(first, line, pantryItems, answers[`${first.item.id}:${line.key}`])) : [])])
     return namesReady ? newNameOnce(expiryOncePerItem(flat)) : flat
   }
   const allLines = itemsFor(edits).map(lineFor)
@@ -273,7 +370,7 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
   const searchTextsOf = (line) => {
     const { title, subtitle } = titleOf(line)
     const id = line.item.id
-    const typed = takesNamesHere(line) ? [typedNames[id] ?? line.item.name, ...(nameLines[id] ?? []).map((d) => d.name)] : []
+    const typed = takesNamesHere(line) ? [draftOf(id).name ?? line.item.name, ...draftOf(id).lines.map((l) => l.name)] : []
     return [title, subtitle, ...typed]
   }
   const changeSearch = (text) => {
@@ -296,16 +393,17 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
     return line ? titleOf(line).title : row.name
   })
 
-  const answer = (itemId, patch) => setAnswers((a) => ({ ...a, [itemId]: { ...a[itemId], ...patch } }))
-
   // A new name line starts at 1, in the card's unit of now, with no name
   // (K51); it never changes another line.
   const addNameLine = (card) => {
-    const key = nextKey.current++
-    setNameLines((all) => ({ ...all, [card.id]: [...(all[card.id] ?? []), emptyNameLine(key, card.unit)] }))
+    const pos = Math.max(0, ...draftOf(card.id).lines.map((l) => l.pos)) + 1
+    draft.put(lineKey(card.id, crypto.randomUUID(), 'line'), { pos, unit: card.unit })
   }
-  const changeNameLine = (cardId, key, patch) => setNameLines((all) => ({ ...all, [cardId]: (all[cardId] ?? []).map((d) => (d.key === key ? { ...d, ...patch } : d)) }))
-  const removeNameLine = (cardId, key) => setNameLines((all) => ({ ...all, [cardId]: (all[cardId] ?? []).filter((d) => d.key !== key) }))
+  const changeNameLine = (cardId, key, patch) => {
+    const line = draftOf(cardId).lines.find((l) => l.key === key)
+    if (line) draft.putAll(lineFields(line, patch).map(([field, value]) => [lineKey(cardId, key, field), value]))
+  }
+  const removeNameLine = (cardId, key) => draft.removeAll([linePrefix(cardId, key)], [[goneKey(cardId, key), true]])
   const durableTextOf = (name) => {
     const path = homeCategories ? durableLookalike(name, homeCategories) : ''
     return path ? durableLookalikeText(name, path) : ''
@@ -314,11 +412,23 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
   const attach = async (file) => {
     setBusy(true)
     const { data } = await addPhoto(file, date)
-    if (data) setPhotoIds((ids) => [...ids, data.id])
+    if (data) putTrip(photoKey(data.id), Date.now())
     setBusy(false)
   }
 
+  // "Clear draft": only what this screen keeps for the purchase; the cards
+  // stay in the cart as they are, and the photos stay in Receipts.
+  const [clears, setClears] = useState(0)
+  const hasDraft = Boolean(typed.trip.date || typed.trip.shop || typed.trip.coupon || photoIds.length) || cards.some(({ id }) => hasFields(draftOf(id)))
+  const clearDraft = async () => {
+    const ok = await confirmDialog({ title: 'Clear this draft?', message: CLEAR_TEXT, confirmLabel: 'Clear draft' })
+    if (!ok) return
+    draft.clear(cards.map((item) => item.id))
+    setClears((n) => n + 1)
+  }
+
   const confirm = async () => {
+    if (!draftReady) return
     setUnseen([])
     const latest = editsRef.current
     const confirmedLines = tripLinesOf(itemsFor(latest).map(lineFor))
@@ -349,9 +459,13 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
     const spread = confirmedSplit?.parts ? spreadParts(confirmedShared.map((i) => confirmedPricing.byItem.get(i.id).paid), confirmedSplit.parts) : []
     const partsByItem = spread.length ? new Map(confirmedShared.map((i, k) => [i.id, spread[k]])) : null
     const ids = new Set(confirmed.map((i) => i.id))
-    const patches = cartItems.filter((item) => ids.has(item.id)).map((item) => ({ id: item.id, patch: editPatch(item, latest[item.id]) })).filter((p) => Object.keys(p.patch).length)
+    const edited = new Map(itemsFor(latest).map((item) => [item.id, item]))
+    const patches = cartItems.filter((item) => ids.has(item.id)).map((item) => ({ id: item.id, patch: cardChanges(item, edited.get(item.id)) })).filter((p) => Object.keys(p.patch).length)
     const confirmedPayers = new Set(confirmed.map((i) => i.payer))
     setBusy(true)
+    // A save of a card still running must not land after the purchase.
+    clearTimeout(saveTimer.current)
+    if (savesRunning.current.size) await Promise.all([...savesRunning.current.values()].map((save) => save.done))
     const { error, unseen: found } = await confirmPurchase({
       id: tripId,
       date,
@@ -377,6 +491,8 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
       return
     }
     if (error) return
+    boughtIds.current = new Set(cards.filter((item) => ids.has(item.id)).map((item) => item.id))
+    draft.purchased({ bought: [...boughtIds.current], kept: cards.filter((item) => !ids.has(item.id)).map((item) => item.id) })
     if (leftInCart > 0) showToast({ message: `${leftInCart} item${leftInCart === 1 ? '' : 's'} stay in the cart — confirm ${leftInCart === 1 ? 'it' : 'them'} as another trip (e.g. the other store).` })
     onClose()
   }
@@ -386,27 +502,28 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
 
   const purchaseLineFor = (line) => (
     <PurchaseLine
-      key={line.item.id}
+      key={`${line.item.id}:${clears}`}
       line={line}
+      card={cards.find((item) => item.id === line.item.id)}
+      typed={draftOf(line.item.id)}
+      onText={(field, text) => putCard(line.item.id, field, text)}
+      onTypePrice={() => typePrice(line.item.id)}
+      onSave={(patch, total) => saveCard(line.item, patch, total)}
       namesReady={namesReady}
       names={
         line.takesNames && inTrip(line.item)
           ? {
-              typed: typedNames[line.item.id] ?? line.item.name,
-              onType: (name) => setTypedNames((all) => ({ ...all, [line.item.id]: name })),
-              later: lines.filter((l) => l.item.cardId === line.item.id).map((l) => ({ line: l, draft: (nameLines[line.item.id] ?? []).find((d) => l.item.id === `${line.item.id}:${d.key}`) })),
+              typed: draftOf(line.item.id).name ?? line.item.name,
+              onType: (name) => putCard(line.item.id, 'name', name),
+              later: lines.filter((l) => l.item.cardId === line.item.id).map((l) => ({ line: l, draft: draftOf(line.item.id).lines.find((d) => l.item.id === `${line.item.id}:${d.key}`) })),
               onAdd: () => addNameLine(line.item),
               onDraft: (key, patch) => changeNameLine(line.item.id, key, patch),
               onRemove: (key) => removeNameLine(line.item.id, key),
               discountOf: (id) => discounts[id] ?? { kind: 'percent', text: '' },
               pricedOf: (id) => pricing.byItem.get(id) ?? null,
-              onDiscount: (id, next) => setDiscounts((all) => ({ ...all, [id]: next })),
-              onPack: (id, unit, text) => answer(id, { pack: { text, unit } }),
               durableTextOf,
-              priceTyped: typedPrice.has(line.item.id),
-              onFillPrice: (total) => fillPrice(line.item.id, total),
+              onFillPrice: (fill) => fillPrice(line.item.id, fill),
               onRestorePrice: () => restorePrice(line.item),
-              onTypePrice: () => typePrice(line.item.id),
             }
           : null
       }
@@ -414,30 +531,37 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
       ordered={openOrderOf(line.item)}
       onCancelOrder={onCancelOrder}
       inTrip={inTrip(line.item)}
-      onToggleTrip={splitTrips ? () => toggleLater(line.item.id) : null}
+      onToggleTrip={splitTrips ? () => putCard(line.item.id, 'later', draftOf(line.item.id).later ? null : true) : null}
       answer={answers[line.item.id] ?? {}}
       total={totalOf(line.item)}
       discount={discounts[line.item.id] ?? { kind: 'percent', text: '' }}
       priced={pricing.byItem.get(line.item.id) ?? null}
-      onDiscount={(next) => setDiscounts((all) => ({ ...all, [line.item.id]: next }))}
+      onDiscount={(next) => putCard(line.item.id, 'discount', next)}
       categoryName={categoryName}
-      onAnswer={(patch) => answer(line.item.id, patch)}
+      onAnswer={(patch) => Object.entries(patch).forEach(([field, value]) => putCard(line.item.id, field, value))}
       onDateValidity={(ok) => reportDate(line.item.id, ok)}
       onNumberValidity={reportNumber}
       onEdit={(patch) => edit(line.item.id, patch)}
-      updatePricing={updatePricing}
-      updatePayer={updatePayer}
+      onPayer={(payer) => savePayer(line.item, payer)}
       onUpdateCategory={updateCategory}
       onRemove={() => toggleCart(cartItems.find((i) => i.id === line.item.id))}
     />
   )
 
   return (
-    <div data-unsaved className="fixed inset-0 z-40 bg-[var(--color-bg)] flex flex-col pt-[env(safe-area-inset-top)]">
+    <div data-unsaved onBlur={draft.leaveField} className="fixed inset-0 z-40 bg-[var(--color-bg)] flex flex-col pt-[env(safe-area-inset-top)]">
       <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[var(--color-border)]">
         <div>
           <p className="text-sm font-extrabold text-[var(--color-primary)]">Confirm purchase</p>
           <p className="text-[11px] text-[var(--color-text-muted)]">Check everything — nothing is added to the pantry or expenses until you confirm.</p>
+          <p className="text-[11px] text-[var(--color-text-muted)] flex items-center gap-2 flex-wrap">
+            <span role="status">{DRAFT_STATUS[status]}</span>
+            {hasDraft && (
+              <button type="button" onClick={clearDraft} className="min-h-9 font-bold underline text-[var(--color-text-soft)]">
+                Clear draft
+              </button>
+            )}
+          </p>
         </div>
         <button type="button" onClick={onClose} aria-label="Back to the cart" className="p-2 text-[var(--color-text-muted)] hover:text-[var(--color-text)]">
           <X size={20} />
@@ -448,7 +572,16 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
         <div className="grid grid-cols-2 gap-3">
           <div>
             <Label htmlFor="trip-date">Shopping day</Label>
-            <DateField id="trip-date" label="Shopping day" required value={date} onChange={setDate} onValidity={reportTripDate} />
+            <DateField
+              id="trip-date"
+              label="Shopping day"
+              required
+              value={date}
+              onChange={(iso) => putTrip(tripKey('date'), { iso })}
+              draftText={typed.trip.date?.text ?? ''}
+              onDraftText={(text) => putTrip(tripKey('date'), { ...typed.trip.date, text })}
+              onValidity={reportTripDate}
+            />
           </div>
           <div>
             <Label>Paid by (everything)</Label>
@@ -461,9 +594,9 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
                   type="button"
                   aria-pressed={tripPayer === o.value}
                   onClick={() => {
-                    const trip = cartItems.filter(inTrip)
+                    const trip = cards.filter(inTrip)
                     trip.forEach((i) => edit(i.id, { payer: o.value }))
-                    updatePayer(trip, o.value)
+                    savePayer(trip, o.value)
                   }}
                   className={cn(
                     'px-2.5 py-1.5 rounded-full text-[11px] font-bold border',
@@ -487,7 +620,7 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
           />
         )}
 
-        <ShopPicker value={shopId} onChange={setShopId} label={splitTrips ? 'Store (for this whole trip)' : undefined} />
+        <ShopPicker value={shopId} onChange={(id) => putTrip(tripKey('shop'), id || null)} label={splitTrips ? 'Store (for this whole trip)' : undefined} />
         {splitTrips && (
           <p className="text-[11px] text-[var(--color-text-muted)] -mt-2">
             Shopped at two stores? Untick what you bought at the other one: it stays in the cart for a second trip.
@@ -513,7 +646,7 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
           {allLines.length === 0 && <p className="text-xs text-[var(--color-text-muted)] text-center py-6">The cart is empty.</p>}
         </section>
 
-        {lines.length > 1 && <PurchaseDiscountBox coupon={coupon} onChange={setCoupon} priced={pricing.priced} names={lines.map((l) => l.naming?.name || l.item.name)} />}
+        {lines.length > 1 && <PurchaseDiscountBox coupon={coupon} onChange={(next) => putTrip(tripKey('coupon'), next)} priced={pricing.priced} names={lines.map((l) => l.naming?.name || l.item.name)} />}
 
         <section className="space-y-2">
           <p className="text-xs font-bold text-[var(--color-primary)] uppercase">Receipt (optional)</p>
@@ -524,7 +657,7 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
                 <button
                   type="button"
                   onClick={async () => {
-                    setPhotoIds((ids) => ids.filter((id) => id !== photo.id))
+                    putTrip(photoKey(photo.id), null)
                     await deletePhoto(photo)
                   }}
                   aria-label="Remove this receipt photo"
@@ -550,6 +683,7 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
             </span>
             <span className="text-lg font-mono font-extrabold text-[var(--color-accent)]">{money(total)}</span>
           </div>
+          {!draftReady && <p className="text-[11px] text-[var(--color-text-muted)]">Reading what was typed for this purchase…</p>}
           {badDates.size > 0 && (
             <p className="text-[11px] text-amber-300 flex items-center gap-1.5">
               <AlertTriangle size={12} /> Fix the date (DD/MM/YYYY) above to confirm.
@@ -609,7 +743,7 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
           <button
             type="button"
             onClick={confirm}
-            disabled={busy || noPayerCount > 0 || open > 0 || unknown > 0 || badDates.size > 0 || badNumbers.size > 0 || Boolean(pricing.priced.problem) || Boolean(splitCheck?.problem) || lines.length === 0}
+            disabled={busy || !draftReady || noPayerCount > 0 || open > 0 || unknown > 0 || badDates.size > 0 || badNumbers.size > 0 || Boolean(pricing.priced.problem) || Boolean(splitCheck?.problem) || lines.length === 0}
             className="w-full py-3 rounded-2xl bg-[var(--color-primary)] text-white font-bold flex items-center justify-center gap-2 disabled:opacity-40"
           >
             <Check size={18} /> {busy ? 'Saving…' : `Confirm purchase · ${money(total)}`}
@@ -619,6 +753,24 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
     </div>
   )
 }
+
+// A card's typed quantity or total is saved this long after the last key.
+const SAVE_CARD_AFTER = 800
+// What this screen saved on a card, for as long as its echo may still come.
+const OWN_ECHO_MS = 10 * 1000
+const ownWrite = (id, patch) => ({ id, patch, until: Date.now() + OWN_ECHO_MS })
+
+const DRAFT_STATUS = {
+  saved: 'Draft saved on all devices',
+  saving: 'Saving…',
+  offline: 'Not saved yet — offline',
+  refused: 'Not saved yet — trying again',
+}
+const CLEAR_TEXT = [
+  'The names, extra lines, discounts, answers, store, shopping day and coupon typed here are removed on all devices.',
+  'The items stay in the cart with their quantity, price and payer. Receipt photos stay in Receipts.',
+]
+const hasFields = ({ lines, ...fields }) => lines.length > 0 || Object.keys(fields).length > 0
 
 const NO_TOTAL_TEXT = "The total can't be worked out from the price's unit — type the total paid."
 
@@ -642,12 +794,15 @@ function cardNeedsAnswer({ line, twice, total, answer, later }) {
 // its questions. Every change goes to the screen's edits at once (that's
 // what Confirm uses) and is also saved to the grocery entry when the field
 // is left, so the other phone sees it.
+// `card`: the item as it is on the SHOP list now; `typed`: what the draft
+// keeps for it (lib/confirmDraft.js); `onText`: a quantity or total typed as
+// something that isn't a number is kept there exactly as typed.
 // `ordered`: the order on the way for this entry (it can't be bought
 // here); `inTrip` / `onToggleTrip`: whether it is part of this trip.
 // `names` (plan 9N, null when the card can't have name lines): the name
 // typed on this line and the card's other lines (`later`: { line, draft }),
 // with what changes them.
-function PurchaseLine({ line, twice = '', answer, total, discount, priced, onDiscount, categoryName, onAnswer, onDateValidity, onEdit, updatePricing, updatePayer, onUpdateCategory = null, onRemove, ordered = null, onCancelOrder, inTrip = true, onToggleTrip = null, onNumberValidity = () => {}, namesReady = false, names = null }) {
+function PurchaseLine({ line, card, typed, onText, onTypePrice, onSave, onPayer, twice = '', answer, total, discount, priced, onDiscount, categoryName, onAnswer, onDateValidity, onEdit, onUpdateCategory = null, onRemove, ordered = null, onCancelOrder, inTrip = true, onToggleTrip = null, onNumberValidity = () => {}, namesReady = false, names = null }) {
   const { item, pantry, add, expired, expiredStock, stockUnit } = line
   // K53: the HOME item's name, with the card's own name under it.
   const { title, subtitle } = namesReady ? cardTitle(item, line.takesNames ? pantry : null) : { title: item.name, subtitle: '' }
@@ -657,8 +812,14 @@ function PurchaseLine({ line, twice = '', answer, total, discount, priced, onDis
   const chipsFor = (index) => nameChips(home, recent, typedOn.filter((_, i) => i !== index))
   const several = Boolean(names?.later.length)
   const stock = several ? cardStock([line, ...names.later.map((l) => l.line)]) : null
-  const [quantityText, setQuantityText] = useState(null)
-  const [totalText, setTotalText] = useState(null)
+  const [quantityHere, setQuantityText] = useState(null)
+  const [totalHere, setTotalText] = useState(null)
+  const quantityText = quantityHere ?? typed.quantityText ?? null
+  const totalText = totalHere ?? typed.totalText ?? null
+  // What was changed on this device: only that looks up line 1's price
+  // (FirstLinePrice), never opening the screen again.
+  const [named, setNamed] = useState(false)
+  const [counted, setCounted] = useState(false)
   const [fixing, setFixing] = useState(false)
 
   // A typed number that isn't one is kept as typed (and refused when
@@ -669,32 +830,44 @@ function PurchaseLine({ line, twice = '', answer, total, discount, priced, onDis
     return () => onNumberValidity(item.id, true)
   }, [item.id, numbersBad, onNumberValidity])
 
+  const keepText = (field, text) => {
+    const bad = Boolean(decimalProblem(text))
+    onText(field, bad ? text : null)
+    return bad
+  }
+
+  // A total typed by hand stays when the quantity changes.
   const changeQuantity = (text) => {
+    setCounted(true)
     setQuantityText(text)
+    if (keepText('quantityText', text)) return onEdit({ quantity: card.quantity })
     const quantity = parseDecimal(text)
-    if (quantity > 0) onEdit({ quantity })
+    if (quantity > 0) onEdit({ quantity, ...(typed.typed && total !== null ? { total } : {}) })
   }
 
   // A total typed here becomes the price for exactly this quantity.
   const changeTotal = (text) => {
-    names?.onTypePrice()
+    onTypePrice()
     setTotalText(text)
+    if (keepText('totalText', text)) return onEdit({ total: null })
     const amount = Math.round(parseDecimal(text) * 100) / 100
     if (amount >= 0) onEdit({ total: amount })
   }
 
   // A new unit keeps the line total (the price is now for this unit).
   const changeUnit = (unit) => {
+    setCounted(true)
     onEdit(total === null ? { unit } : { unit, total })
     const patch = total === null ? { unit } : { unit, price: total, price_qty: Number(item.quantity) || 1, price_unit: unit }
-    updatePricing(item, patch, total)
+    onSave(patch, total)
   }
 
+  // Text that isn't a number stays in the draft; the rest goes on the card.
   const saveToEntry = () => {
-    if (numbersBad) return
+    if (quantityHere === null && totalHere === null) return
     setQuantityText(null)
     setTotalText(null)
-    updatePricing(item, { quantity: item.quantity, unit: item.unit, price: item.price ?? 0, price_qty: item.price_qty ?? null, price_unit: item.price_unit ?? null }, total)
+    onSave({ quantity: item.quantity, unit: item.unit, price: item.price ?? 0, price_qty: item.price_qty ?? null, price_unit: item.price_unit ?? null }, total)
   }
 
   const unitPrice = formatUnitPrice(item)
@@ -756,12 +929,15 @@ function PurchaseLine({ line, twice = '', answer, total, discount, priced, onDis
       {!item.category_id && !pantry && !line.durable && <p className="text-[11px] text-[var(--color-text-muted)]">Is this a consumable? Durable items don't go into HOME stock.</p>}
       {fixing && !item.category_id && <FixCategory item={item} onUpdateCategory={onUpdateCategory} onDone={() => setFixing(false)} />}
 
-      {names && <FirstLinePrice item={item} typed={names.typed} naming={line.naming} priceTyped={names.priceTyped} onFill={names.onFillPrice} onRestore={names.onRestorePrice} />}
+      {names && <FirstLinePrice item={item} typed={names.typed} naming={line.naming} named={named} counted={counted} fill={typed.fill} priceTyped={Boolean(typed.typed)} onFill={names.onFillPrice} onRestore={names.onRestorePrice} />}
       {names && (
         <NameField
           value={names.typed}
           placeholder={item.name}
-          onChange={names.onType}
+          onChange={(name) => {
+            setNamed(true)
+            names.onType(name)
+          }}
           label={`Name of ${item.name}`}
           chipsLabel={`Names for ${item.name}`}
           naming={line.naming}
@@ -802,7 +978,7 @@ function PurchaseLine({ line, twice = '', answer, total, discount, priced, onDis
             label={`Paid by for ${item.name}`}
             onChange={(value) => {
               onEdit({ payer: value })
-              updatePayer(item, value)
+              onPayer(value)
             }}
             size="sm"
           />
@@ -860,7 +1036,14 @@ function PurchaseLine({ line, twice = '', answer, total, discount, priced, onDis
           )}
           <div className="space-y-1 text-[11px] text-[var(--color-text-muted)]">
             <span>New expiry date (optional)</span>
-            <DateField label="New expiry date" value={answer.expiryDate ?? ''} onChange={(iso) => onAnswer({ expiryDate: iso || null })} onValidity={onDateValidity} />
+            <DateField
+              label="New expiry date"
+              value={answer.expiryDate ?? ''}
+              onChange={(iso) => onAnswer({ expiryDate: iso ? { iso } : null })}
+              draftText={typed.expiryDate?.text ?? ''}
+              onDraftText={(text) => onAnswer({ expiryDate: { ...typed.expiryDate, text } })}
+              onValidity={onDateValidity}
+            />
           </div>
         </div>
       )}
@@ -877,10 +1060,10 @@ function PurchaseLine({ line, twice = '', answer, total, discount, priced, onDis
             durableText={later.naming?.kind === 'new' ? names.durableTextOf(later.naming.name) : ''}
             priced={names.pricedOf(later.item.id)}
             discount={names.discountOf(later.item.id)}
-            onDiscount={(next) => names.onDiscount(later.item.id, next)}
+            onDiscount={(next) => names.onDraft(draft.key, { discount: next })}
             onDraft={(patch) => names.onDraft(draft.key, patch)}
             onRemove={() => names.onRemove(draft.key)}
-            onPack={(text) => names.onPack(later.item.id, later.pack.unit, text)}
+            onPack={(text) => names.onDraft(draft.key, { pack: { text, unit: later.pack.unit } })}
             onNumberValidity={onNumberValidity}
           />
         ))}
@@ -902,17 +1085,23 @@ function PurchaseLine({ line, twice = '', answer, total, discount, priced, onDis
 // price for its own quantity and unit, never changing them; a price that
 // can't be converted, or a name without one, leaves the total as it is.
 // Back on the card's name (or the item's own name without a price) the
-// total is the one of the opening. A total typed by hand on this screen
-// ends it. Shows nothing.
-function FirstLinePrice({ item, typed, naming, priceTyped, onFill, onRestore }) {
+// total is the one of the opening. A total typed by hand ends it. Shows
+// nothing. It acts only on a change made on this device (`named`: the name
+// typed here, `counted`: the quantity or unit), and never while the last
+// price isn't known yet: opening the screen again changes no price. After a
+// new quantity alone the price it was filled from (`fill`) still counts.
+function FirstLinePrice({ item, typed, naming, named: namedHere, counted, fill, priceTyped, onFill, onRestore }) {
   const onCard = exactKey(typed.trim() || item.name) === exactKey(item.name)
   const named = !onCard && ['own', 'known', 'new'].includes(naming?.kind)
-  const last = useLastPrice(named ? naming.name : '')
-  const filled = named ? namePriceTotal(last, item.quantity, item.unit) : null
-  const action = priceTyped ? '' : onCard ? 'restore' : filled !== null ? `fill:${filled}` : named && naming.kind === 'own' ? 'restore' : ''
+  const found = useLastPrice(named ? naming.name : '', { wait: true })
+  const kept = named && fill && exactKey(fill.name) === exactKey(naming.name) ? fill.last : undefined
+  const last = namedHere ? found ?? (found === undefined ? kept : null) : kept ?? found
+  const filled = named && last ? namePriceTotal(last, item.quantity, item.unit) : null
+  const waiting = priceTyped || !(namedHere || counted) || (named && last === undefined)
+  const action = waiting ? '' : onCard ? 'restore' : filled !== null ? `fill:${filled}` : named && naming.kind === 'own' ? 'restore' : ''
   useEffect(() => {
     if (action === 'restore') onRestore()
-    else if (action.startsWith('fill:')) onFill(filled)
+    else if (action.startsWith('fill:')) onFill({ total: filled, last, name: naming.name })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [action, item.quantity, item.unit])
   return null

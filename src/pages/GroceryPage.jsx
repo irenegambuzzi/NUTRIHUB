@@ -22,6 +22,7 @@ import { attempt } from '../lib/db'
 import { money } from '../lib/pricing'
 import { matchesGrocerySearch, namesHint } from '../lib/grocerySearch'
 import { otherNames } from '../lib/itemNames'
+import { confirmDraft } from '../lib/draftSync'
 import { useItemNamesReady } from '../hooks/useItemNamesReady'
 import { OnTheWay } from '../components/grocery/OnTheWay'
 import { OrderOnlineDialog } from '../components/grocery/OrderOnlineDialog'
@@ -544,6 +545,7 @@ export function GroceryPage() {
           durableBudgetOf={durableBudgetOf}
           namesReady={namesReady}
           homeCategories={{ parents, subsByParent }}
+          draft={confirmDraft}
           onClose={() => setConfirming(false)}
         />
       )}

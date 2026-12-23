@@ -263,3 +263,55 @@ describe('the copy kept on the phone', () => {
     globalThis.localStorage = saved
   })
 })
+
+// The draft of "Confirm purchase" (plan 9Q) is kept in household_settings,
+// whose rows are told apart by `key`; every other list keeps `id`.
+describe('a table without an id (idKey), news passed over (ignore), and isFresh', () => {
+  const setup = (options) => {
+    const { loads, realtime } = fakeClient()
+    const store = createTableStore({ name: 't', table: 't', ...options })
+    store.subscribe(() => {})
+    return { store, loads, realtime }
+  }
+  const keys = (store) => store.getSnapshot().rows.map((r) => `${r.key}=${r.value}`)
+
+  it('adds, changes and deletes by `key` (a delete only brings the key)', async () => {
+    const { store, loads, realtime } = setup({ idKey: 'key' })
+    loads[0]({ data: [{ key: 'a', value: 1 }, { key: 'b', value: 1 }], error: null })
+    await flush()
+    realtime.change({ eventType: 'UPDATE', new: { key: 'a', value: 2 }, old: {} })
+    expect(keys(store).sort()).toEqual(['a=2', 'b=1'])
+    realtime.change({ eventType: 'DELETE', new: {}, old: { key: 'b' } })
+    expect(keys(store)).toEqual(['a=2'])
+    store.patchLocal(['a'], { value: 3 })
+    expect(keys(store)).toEqual(['a=3'])
+    store.removeLocal(['a'])
+    expect(keys(store)).toEqual([])
+  })
+
+  it('a change that is passed over changes nothing, also not for a reload still reading', async () => {
+    const { store, loads, realtime } = setup({ idKey: 'key', ignore: (change) => change.new?.old === true })
+    realtime.change({ eventType: 'UPDATE', new: { key: 'a', value: 9, old: true }, old: {} })
+    loads[0]({ data: [{ key: 'a', value: 1 }], error: null })
+    await flush()
+    expect(keys(store)).toEqual(['a=1'])
+    realtime.change({ eventType: 'UPDATE', new: { key: 'a', value: 9, old: true }, old: {} })
+    expect(keys(store)).toEqual(['a=1'])
+  })
+
+  it('is fresh only once really read from the database: not from the copy kept here, not after a failed read', async () => {
+    const saved = globalThis.localStorage
+    globalThis.localStorage = { getItem: () => '[{"id":"a"}]', setItem: () => {} }
+    const { store, loads } = setup({ persist: 'x' })
+    expect(store.getSnapshot().rows).toEqual([{ id: 'a' }])
+    expect(store.isFresh()).toBe(false)
+    loads[0]({ data: null, error: { message: 'Failed to fetch' } })
+    await flush()
+    expect(store.isFresh()).toBe(false)
+    store.refresh()
+    loads[1]({ data: [], error: null })
+    await flush()
+    expect(store.isFresh()).toBe(true)
+    globalThis.localStorage = saved
+  })
+})

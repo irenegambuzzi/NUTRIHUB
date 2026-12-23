@@ -4,6 +4,7 @@ import { normalizeItem } from './inventory'
 import { getPeriodRange } from './expensePeriods'
 import { localDateString } from './week'
 import { PART_COLUMNS } from './sharedParts'
+import { DRAFT_PREFIX, isDraftKey, likePrefix } from './confirmDraft'
 
 // The app's shared, live tables (see tableStore.js). The lists used
 // around the house are also kept on the phone (`persist`), so they open
@@ -303,6 +304,22 @@ export const budgetMapStore = createTableStore({
   persist: 'category_budget_map',
   optional: true,
   compare: (a, b) => a.id.localeCompare(b.id),
+})
+
+// What is typed on SHOP "Confirm purchase" (plan 9Q): one row of
+// household_settings per field, told apart by `key`. Only the rows of the
+// draft are ever read here, never another setting. `draftEcho.ignore` is set
+// by lib/draftSync.js: realtime news older than what this device wrote.
+export const draftEcho = { ignore: () => false }
+export const confirmDraftStore = createTableStore({
+  name: 'confirm_draft',
+  table: 'household_settings',
+  persist: 'confirm_draft',
+  idKey: 'key',
+  query: (q) => q.like('key', likePrefix(DRAFT_PREFIX)).order('key'),
+  paginate: true,
+  accept: (row) => isDraftKey(row.key),
+  ignore: (change) => draftEcho.ignore(change),
 })
 
 // Every expense store in use, so a write can update all of them.

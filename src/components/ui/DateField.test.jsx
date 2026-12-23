@@ -102,3 +102,46 @@ describe('the shared date field', () => {
     expect(saved()).toBe('2026-12-24')
   })
 })
+
+// "Confirm purchase" keeps a half-typed date in its draft (plan 9Q).
+describe('a date not finished yet, kept by the form (draftText)', () => {
+  function Kept({ text = '', onValidity }) {
+    const [value, setValue] = useState('2026-11-07')
+    const [draftText, setDraftText] = useState(text)
+    return (
+      <>
+        <DateField label="Date" required value={value} onChange={(iso) => (setValue(iso), setDraftText(''))} draftText={draftText} onDraftText={setDraftText} onValidity={onValidity} />
+        <output data-testid="saved">{value}</output>
+        <output data-testid="draft">{draftText}</output>
+        <button onClick={() => setDraftText('')}>other device clears</button>
+        <button onClick={() => setDraftText('09/1')}>other device types</button>
+      </>
+    )
+  }
+  const draft = () => screen.getByTestId('draft').textContent
+
+  it('is passed on as typed, shown again when the form opens again, and still holds back saving', () => {
+    const { unmount } = render(<Kept />)
+    type('08/11/202')
+    expect(draft()).toBe('08/11/202')
+    expect(saved()).toBe('2026-11-07')
+    unmount()
+    const onValidity = vi.fn()
+    render(<Kept text="08/11/202" onValidity={onValidity} />)
+    expect(field().value).toBe('08/11/202')
+    expect(onValidity).toHaveBeenLastCalledWith(false)
+    type('08/11/2026')
+    expect(saved()).toBe('2026-11-08')
+    expect(draft()).toBe('')
+    expect(field().value).toBe('08/11/2026')
+    expect(onValidity).toHaveBeenLastCalledWith(true)
+  })
+
+  it('follows what another device types or takes away', () => {
+    render(<Kept />)
+    fireEvent.click(screen.getByText('other device types'))
+    expect(field().value).toBe('09/1')
+    fireEvent.click(screen.getByText('other device clears'))
+    expect(field().value).toBe('07/11/2026')
+  })
+})

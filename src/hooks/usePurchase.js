@@ -13,6 +13,8 @@ import { refreshStartedStores } from '../lib/tableStore'
 import { purchaseUndo } from '../lib/trips'
 import { reopenNotes } from '../lib/reopenUnits'
 import { splitPurchase } from './useMerge'
+import { cardIdOfLine, cardsOfPurchase, draftOfPurchase, keptText, newestInCart, retypeText } from '../lib/confirmDraft'
+import { confirmDraft } from '../lib/draftSync'
 
 // Every list that a confirmation or reopen changes, reloaded afterwards.
 const reloadAll = () => refreshStartedStores()
@@ -44,19 +46,27 @@ async function expenseCategories(lines) {
 // toast says they are back — whatever realtime or a held reload did on this
 // device (plan 9P, report A2.9 part 1). Then only the HOME items of its
 // lines get their SHOP entries checked, each on a fresh read (K200, A.5 b).
+// A SHOP purchase also gets back everything typed for it (plan 9Q): its
+// cards go behind the ones already in the cart, in the order of the receipt,
+// and the draft of "Confirm purchase" is filled from the purchase, which is
+// read before it is gone. If that fails the Reopen stays, and a toast says
+// what to type again.
 export async function reopenTrip(tripId, note = null, source = 'shop') {
   let seen = null
   const result = await attempt(
     async () => {
-      seen = await readPurchaseItems(tripId)
+      seen = { ...(await readPurchaseItems(tripId)), typed: source === 'shop' ? await readTyped(tripId) : null }
       return must(await supabase.rpc('reopen_shopping_trip', { trip_id: tripId }))
     },
     { onFail: reloadAll }
   )
   if (!result.error) {
-    await followUp('the cart', () => showCardsOf(seen.lines))
     const done = source === 'money' ? 'Purchase undone — its expenses are deleted and HOME stock is back as before.' : 'Purchase reopened — the items are back in the cart.'
-    showToast({ message: note ? `${done} ${note}` : done })
+    await confirmDraft.whileFilling(async () => {
+      await followUp('the cart', () => showCardsOf(seen.lines))
+      showToast({ message: note ? `${done} ${note}` : done })
+      if (seen.typed?.trip) await putBackTyped({ ...seen.typed, lines: seen.lines })
+    })
     for (const message of await notesAfterReopen(seen.notes)) showToast({ message })
     await reloadAll()
     await followUp('the shopping list', async () => {
@@ -76,6 +86,56 @@ async function readPurchaseItems(tripId) {
   return { lines, itemIds, notes: itemIds.length ? await readNotesBefore(lines, itemIds) : null }
 }
 
+// What was typed for the whole purchase: its own row (day, store, coupon)
+// and its receipt photos. Required, like the lines.
+async function readTyped(tripId) {
+  const trip = must(await supabase.from('shopping_trips').select('*').eq('id', tripId).maybeSingle())
+  const photos = must(await supabase.from('receipt_photos').select('id').eq('trip_id', tripId))
+  return { trip, photoIds: photos.map((p) => p.id) }
+}
+
+// After the Reopen of a SHOP purchase: the order of its cards, then its
+// draft. What is already typed for the cart (another day, store or coupon,
+// anything on the other cards) stays, and is told.
+async function putBackTyped(purchase) {
+  await followUp('the order of the cart', () => orderCards(purchase.lines))
+  try {
+    const cart = must(await supabase.from('grocery_items').select('*').eq('in_cart', true).eq('completed', false)).map(normalizeItem)
+    const itemIds = [...new Set([...purchase.lines, ...cart].map((l) => l.pantry_item_id).filter(Boolean))]
+    const pantry = itemIds.length ? must(await supabase.from('pantry_items').select('*').in('id', itemIds)).map(normalizeItem) : []
+    const { trip, cards, prices } = draftOfPurchase({ ...purchase, cards: cart, pantry, newId: () => crypto.randomUUID() })
+    // A card changed since: the receipt's quantity and price, to the cent.
+    for (const { cardId, patch } of prices) {
+      must(await updateRows('grocery_items', cardId, patch))
+      groceryStore.patchLocal([cardId], patch)
+    }
+    const kept = await confirmDraft.fill({ trip, cards }, cart)
+    if (kept.length) showToast({ message: keptText(kept) })
+  } catch (error) {
+    console.error(error)
+    showToast({ message: retypeText(purchase), tone: 'error' })
+  }
+}
+
+// The cards of a reopened purchase go into the cart in the order of the
+// receipt, after every card already there (the database gives them all the
+// same time).
+const AT_ONCE = 8
+async function orderCards(lines) {
+  const ids = cardsOfPurchase(lines).map((card) => card.cardId)
+  const cart = must(await supabase.from('grocery_items').select('id, cart_added_at').eq('in_cart', true).eq('completed', false))
+  const start = Math.max(Date.now(), newestInCart(cart.filter((g) => !ids.includes(g.id))) + 1)
+  const times = ids.map((id, i) => ({ id, cart_added_at: new Date(start + i).toISOString() }))
+  for (let from = 0; from < times.length; from += AT_ONCE) {
+    await Promise.all(
+      times.slice(from, from + AT_ONCE).map(async ({ id, cart_added_at }) => {
+        must(await supabase.from('grocery_items').update({ cart_added_at }).eq('id', id).eq('in_cart', true))
+        groceryStore.patchLocal([id], { cart_added_at })
+      })
+    )
+  }
+}
+
 async function readNotesBefore(lines, ids) {
   try {
     const before = must(await supabase.from('pantry_items').select('*').in('id', ids))
@@ -91,7 +151,7 @@ async function readNotesBefore(lines, ids) {
 // The SHOP cards of these purchase lines, read from the database and put
 // on this device's list at once. Throws if they can't be read.
 async function showCardsOf(lines) {
-  const ids = [...new Set(lines.map((l) => l.grocery_item_id).filter(Boolean))]
+  const ids = [...new Set(lines.map(cardIdOfLine).filter(Boolean))]
   if (!ids.length) return
   groceryStore.upsertLocal(must(await supabase.from('grocery_items').select('*').in('id', ids)))
 }

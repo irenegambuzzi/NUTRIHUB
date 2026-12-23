@@ -118,7 +118,7 @@ export function purchaseLine(item, pantryItems, answer = {}, { durableBudget = f
 }
 
 // One more name line of a card (plan 9N): it exists only on the confirm
-// screen (K52). `draft`: { key, name, quantityText, unit, totalText } as
+// screen (K52), kept in the draft of the purchase (plan 9Q). `draft`: { key, name, quantityText, unit, totalText } as
 // typed. The line stands in for the card, with what was typed: the same item,
 // category and payer (K92, line 1's at the moment of Confirm). A total typed
 // is the price for exactly this quantity, as on line 1.
@@ -309,7 +309,8 @@ function nameKeys(item, naming, pack, several) {
 }
 
 // An item as edited on the confirm screen. edit: { quantity, unit, total,
-// payer }, any of them. A typed total becomes the price for exactly this
+// payer, basis }, any of them (`basis`: a price as stored, price + price_qty
+// + price_unit, put back as it was). A typed total becomes the price for exactly this
 // quantity and unit, so the line total is what was typed — and that same
 // item is what the confirmation uses for the expense, stock, history and
 // the grocery entry.
@@ -319,6 +320,7 @@ export function editedItem(item, edit) {
   if (edit.quantity > 0) out.quantity = edit.quantity
   if (edit.unit) out.unit = edit.unit
   if (edit.payer) out.payer = edit.payer
+  if (edit.basis) Object.assign(out, edit.basis)
   if (edit.total != null && edit.total >= 0) {
     out.price = edit.total
     out.price_qty = out.quantity
@@ -331,7 +333,7 @@ const EDITABLE = ['quantity', 'unit', 'price', 'price_qty', 'price_unit', 'payer
 
 // The grocery fields an edit changes ({} when nothing does), to save
 // before confirming.
-export function editPatch(item, edit) {
-  const edited = editedItem(item, edit)
-  return Object.fromEntries(EDITABLE.filter((k) => edited[k] !== item[k]).map((k) => [k, edited[k]]))
-}
+export const editPatch = (item, edit) => cardChanges(item, editedItem(item, edit))
+
+// The same between two copies of a card.
+export const cardChanges = (from, to) => Object.fromEntries(EDITABLE.filter((k) => to[k] !== from[k]).map((k) => [k, to[k]]))

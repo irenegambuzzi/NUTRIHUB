@@ -10,10 +10,10 @@ import { isOffline } from './connection'
 // Applies one realtime change ({ eventType, new, old }) to `rows`. The row
 // is removed, then put back if it still belongs here (`accept`), keeping
 // the order (`compare`) and the size limit.
-export function applyChange(rows, { eventType, new: next, old }, { accept = () => true, normalize = (r) => r, compare, limit } = {}) {
-  const id = next?.id ?? old?.id
+export function applyChange(rows, { eventType, new: next, old }, { accept = () => true, normalize = (r) => r, compare, limit, idKey = 'id' } = {}) {
+  const id = next?.[idKey] ?? old?.[idKey]
   if (id == null) return rows
-  let out = rows.filter((r) => r.id !== id)
+  let out = rows.filter((r) => r[idKey] !== id)
   if (eventType !== 'DELETE' && next && accept(next)) out.push(normalize(next))
   if (compare) out.sort(compare)
   if (limit) out = out.slice(0, limit)
@@ -48,6 +48,9 @@ const DISCONNECTED = ['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED']
 //                `query` must then end with a unique order (e.g. id)
 //   optional   – the table may not exist yet (a migration not run): that
 //                is not an error, the store stays empty and `missing`
+//   idKey      – the column that tells the rows apart (default id), e.g.
+//                `key` for household_settings
+//   ignore     – (change) => whether a realtime change must be passed over
 export function createTableStore({ name, table, columns = '*', query = (q) => q, ...options }) {
   const keep = columns === '*' ? null : columns.split(',').map((c) => c.trim())
   const pick = keep ? (row) => Object.fromEntries(keep.map((c) => [c, row[c]])) : (row) => row
@@ -65,6 +68,7 @@ export function createTableStore({ name, table, columns = '*', query = (q) => q,
   let reloadsStarted = 0
   let applied = 0
   let disconnected = false
+  const idKey = options.idKey ?? 'id'
   const listeners = new Set()
 
   const emit = () => listeners.forEach((l) => l())
@@ -133,7 +137,7 @@ export function createTableStore({ name, table, columns = '*', query = (q) => q,
     setRows(applyAll(rows, buffer))
   }
 
-  const onChange = (one) => change([one])
+  const onChange = (one) => (options.ignore?.(one) ? undefined : change([one]))
 
   function start() {
     if (started) return
@@ -168,6 +172,9 @@ export function createTableStore({ name, table, columns = '*', query = (q) => q,
     refresh,
     getSnapshot,
     isStarted: () => started,
+    // Whether the rows were read from the database since the app opened (not
+    // only from the copy kept on the device).
+    isFresh: () => applied > 0,
     subscribe,
     useRows: () => useSyncExternalStore(subscribe, getSnapshot, getSnapshot),
     // Rows just saved or read by this device: shown at once, without
@@ -175,8 +182,8 @@ export function createTableStore({ name, table, columns = '*', query = (q) => q,
     // change, they also go into every reload still reading, so a read that
     // started before them can't put the older copy back.
     upsertLocal: (rows) => change(rows.map((row) => ({ eventType: 'UPDATE', new: row }))),
-    removeLocal: (ids) => change(state.rows.filter((r) => ids.includes(r.id)).map((r) => ({ eventType: 'DELETE', old: { id: r.id } }))),
-    patchLocal: (ids, fields) => change(state.rows.filter((r) => ids.includes(r.id)).map((r) => ({ eventType: 'UPDATE', new: { ...r, ...fields } }))),
+    removeLocal: (ids) => change(state.rows.filter((r) => ids.includes(r[idKey])).map((r) => ({ eventType: 'DELETE', old: { [idKey]: r[idKey] } }))),
+    patchLocal: (ids, fields) => change(state.rows.filter((r) => ids.includes(r[idKey])).map((r) => ({ eventType: 'UPDATE', new: { ...r, ...fields } }))),
   }
   registry.add(store)
   return store
