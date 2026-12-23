@@ -4,6 +4,7 @@ import { isDurable } from './inventory'
 import { stockFactor } from './reopenUnits'
 import { packField, packStartText, packTextFor, savesUsualSize, usualPackSize } from './packSize'
 import { decimalProblem, parseDecimal } from './decimal'
+import { searchWords, textHasWords } from './nameSearch'
 
 // One item, many names (plan 9N, round 6D). An item keeps one stock, and
 // pantry_items.names lists the other names it is really bought under. Every
@@ -84,8 +85,13 @@ export function addOtherNames(byName, items) {
   return byName
 }
 
-// The item's own name and its other names, for a search; `query` in lower case.
-export const anyNameIncludes = (item, query) => [item?.name, ...otherNames(item).map((element) => element.name)].some((name) => String(name ?? '').toLowerCase().includes(query))
+// The item's own name and its other names, for a search (lib/nameSearch.js:
+// accents and capitals don't count, every typed word somewhere in the names
+// taken together).
+export const anyNameIncludes = (item, query) => {
+  const words = searchWords(query)
+  return !words.length || textHasWords([item?.name, ...otherNames(item).map((element) => element.name)].join(' | '), words)
+}
 
 // The grey line under the name on a HOME tile (K57): the first two names,
 // and how many more. { text: "also: Corn Snack, Nuvole di drago…", more: 8 },

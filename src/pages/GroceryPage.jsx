@@ -194,7 +194,7 @@ export function GroceryPage() {
   const otherNamesOf = (g) => otherNames(pantryFor(g)).map((element) => element.name)
   // Searching looks through every category, to buy and in the cart alike.
   const inCategory = query
-    ? (i) => matchesGrocerySearch(i, query, categoryName, otherNamesOf(i))
+    ? (i) => matchesGrocerySearch(i, query, otherNamesOf(i))
     : (i) => selectedCategory === 'All' || i.category_id === selectedCategory
   // "Go to card" (the safety net's "Already on your SHOP list"): the form
   // closes without saving and the List view or Shop mode shows the card

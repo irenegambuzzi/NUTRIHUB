@@ -61,7 +61,7 @@ export function ShoppingMode({ items, shopOrder, categoryName, totalOf, costOf, 
   const shownIds = groups.map((g) => g.categoryId).filter(Boolean)
 
   const query = search.trim().toLowerCase()
-  const found = query ? items.filter((i) => matchesGrocerySearch(i, query, categoryName, otherNamesOf(i))) : []
+  const found = query ? items.filter((i) => matchesGrocerySearch(i, query, otherNamesOf(i))) : []
 
   const show = (item, extra = {}) => (
     <ShopTile key={item.id} item={item} pack={pantryFor(item)} total={totalOf(item)} onCheck={onCheck} namesReady={namesReady} {...extra} hint={extra.showList ? namesHint(item, query, otherNamesOf(item)) : null} highlighted={Boolean(spotId) && item.id === spotId} />

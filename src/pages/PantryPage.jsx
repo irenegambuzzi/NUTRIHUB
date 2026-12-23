@@ -79,7 +79,7 @@ export function PantryPage() {
     const sortFn = SORTS[sort].fn
     if (query) {
       return shownItems
-        .map((i) => ({ item: i, rank: searchRank(i, query, categoryName) }))
+        .map((i) => ({ item: i, rank: searchRank(i, query) }))
         .filter((r) => r.rank >= 0)
         .sort((a, b) => a.rank - b.rank || sortFn(a.item, b.item))
         .map((r) => r.item)
@@ -91,7 +91,7 @@ export function PantryPage() {
         return matchesStatus(i, statusFilter) && matchesExpiry(i, expiryFilter)
       })
       .sort(sortFn)
-  }, [shownItems, query, parentFilter, subFilter, statusFilter, expiryFilter, sort, categoryName])
+  }, [shownItems, query, parentFilter, subFilter, statusFilter, expiryFilter, sort])
 
   const filtersActive = parentFilter !== 'all' || statusFilter !== 'all' || expiryFilter !== 'all'
 
@@ -351,7 +351,6 @@ export function PantryPage() {
           homeItems={items}
           onGoTo={(existing) => setEditor({ item: existing })}
           namesReady={namesReady}
-          categoryName={categoryName}
           onMerge={editor.item ? mergeInto(editor.item) : null}
           onSeparate={editor.item ? separate(editor.item) : null}
         />

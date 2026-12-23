@@ -137,6 +137,47 @@ describe('"Edit item" → "Other names"', () => {
     expect(screen.queryByRole('button', { name: 'Remove Tortilla Chips' })).toBeNull()
   })
 
+  it('K298: "Purchase unit" starts with "— (per pcs)" and shows an empty unit as it is, never the first unit', () => {
+    editor(data.chips)
+    const nuvole = screen.getByRole('group', { name: 'Other name Nuvole di drago' })
+    const select = within(nuvole).getByLabelText('Purchase unit of Nuvole di drago')
+    expect([...select.options][0].textContent).toBe('— (per pcs)')
+    expect([...select.options][0].value).toBe('')
+    expect(select.value).toBe('')
+    // No pack unit: the size waits for one, and is "per pcs".
+    expect(within(nuvole).getByLabelText('pcs per pcs of Nuvole di drago').disabled).toBe(true)
+    // A name with a unit keeps showing it.
+    expect(within(screen.getByRole('group', { name: 'Other name Corn Snack' })).getByLabelText('Purchase unit of Corn Snack').value).toBe('box')
+  })
+
+  it('K298: a size changed with the unit untouched never turns the unit into the first one; choosing "—" again empties it', async () => {
+    const { onSave } = editor(data.chips)
+    const corn = screen.getByRole('group', { name: 'Other name Corn Snack' })
+    fireEvent.change(within(corn).getByLabelText('pcs per box of Corn Snack'), { target: { value: '8' } })
+    expect(within(corn).getByLabelText('Purchase unit of Corn Snack').value).toBe('box')
+    // Choosing a unit for a name without one enables its size.
+    const nuvole = screen.getByRole('group', { name: 'Other name Nuvole di drago' })
+    fireEvent.change(within(nuvole).getByLabelText('Purchase unit of Nuvole di drago'), { target: { value: 'bag' } })
+    const size = within(nuvole).getByLabelText('pcs per bag of Nuvole di drago')
+    expect(size.disabled).toBe(false)
+    fireEvent.change(size, { target: { value: '4' } })
+    expect(within(nuvole).getByLabelText('Purchase unit of Nuvole di drago').value).toBe('bag')
+    // A new name starts on "—" too, and a size can't be typed until a unit is chosen.
+    fireEvent.click(screen.getByRole('button', { name: '+ Add a name' }))
+    fireEvent.change(screen.getByLabelText('New name'), { target: { value: 'Popcorn' } })
+    const popcorn = screen.getByRole('group', { name: 'Other name Popcorn' })
+    expect(within(popcorn).getByLabelText('Purchase unit of Popcorn').value).toBe('')
+    expect(within(popcorn).getByLabelText('pcs per pcs of Popcorn').disabled).toBe(true)
+    press()
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    const { names } = onSave.mock.calls[0][1]
+    expect(names.edit).toEqual([
+      { name: 'Corn Snack', packaging_unit: 'box', quantity_per_pack: 8 },
+      { name: 'Nuvole di drago', packaging_unit: 'bag', quantity_per_pack: 4 },
+    ])
+    expect(names.add).toEqual([{ name: 'Popcorn', packaging_unit: null, quantity_per_pack: null, price: null, price_qty: null, price_unit: null }])
+  })
+
   it('never in "Add an item", for a group row or a variant of one (older app version, K138) or a durable', () => {
     editor(undefined)
     expect(screen.getByText('Add an item')).toBeTruthy()

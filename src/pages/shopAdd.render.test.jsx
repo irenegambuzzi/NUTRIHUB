@@ -310,6 +310,21 @@ describe('Shop mode: the same "+ Add to SHOP list"', () => {
     expect(screen.getAllByPlaceholderText('Search the list and the cart…')).toHaveLength(1)
   })
 
+  it('Shop mode search: several words in any order, accents ignored; the category name finds nothing (K295)', () => {
+    page()
+    shopMode()
+    const search = (value) => fireEvent.change(screen.getByPlaceholderText('Search the list and the cart…'), { target: { value } })
+    search('SOAP  dish')
+    expect(screen.getByText('Dish soap')).toBeTruthy()
+    expect(screen.queryByText('Lays chips')).toBeNull()
+    search('chips dish')
+    expect(screen.queryByText('Dish soap')).toBeNull()
+    expect(screen.queryByText('Lays chips')).toBeNull()
+    // "cleaning" is the category of Dish soap, never searched.
+    search('cleaning')
+    expect(screen.queryByText('Dish soap')).toBeNull()
+  })
+
   it('a search that hides the card is cleared first', () => {
     page()
     shopMode()

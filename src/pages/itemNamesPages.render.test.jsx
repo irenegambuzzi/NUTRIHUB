@@ -139,6 +139,20 @@ describe('HOME page', () => {
     expect(screen.queryByText('Milk')).toBeNull()
   })
 
+  it('several words in any order, accents ignored; the category name finds nothing (K295)', () => {
+    home()
+    const search = (text) => fireEvent.change(screen.getByPlaceholderText('Search all items…'), { target: { value: text } })
+    search('DRAGO  nuvolé')
+    expect(screen.getByText('Chips & Snacks')).toBeTruthy()
+    expect(screen.queryByText('Milk')).toBeNull()
+    search('snacks chips')
+    expect(screen.getByText('Chips & Snacks')).toBeTruthy()
+    // Both items are in the category "Fresh", but a category name is never searched.
+    search('fresh')
+    expect(screen.queryByText('Chips & Snacks')).toBeNull()
+    expect(screen.queryByText('Milk')).toBeNull()
+  })
+
   it('rows read without `names` (before 032): no line, no section, nothing new', async () => {
     data.items = [{ ...milk, names: undefined }].map(({ names: _names, ...row }) => row)
     home()
@@ -209,6 +223,19 @@ describe('SHOP search', () => {
     shop()
     fireEvent.change(screen.getByPlaceholderText('Search the list and the cart…'), { target: { value: 'svelt' } })
     expect(screen.getByText('In it: Svelto')).toBeTruthy()
+  })
+
+  it('several words in any order; the category name finds nothing (K295)', () => {
+    data.items = [soap]
+    data.entries = [entry]
+    shop()
+    const search = (text) => fireEvent.change(screen.getByPlaceholderText('Search the list and the cart…'), { target: { value: text } })
+    search('SOAP dish')
+    expect(screen.queryByText(/^Nothing matches/)).toBeNull()
+    search('svelto soap') // one word in another name, one in the item's own
+    expect(screen.queryByText(/^Nothing matches/)).toBeNull()
+    search('fresh')
+    expect(screen.getByText('Nothing matches "fresh" — not on the list and not in the cart.')).toBeTruthy()
   })
 
   it('an entry of an item without names: not found by that word, no hint', () => {

@@ -206,6 +206,23 @@ describe('the picker (K109–K112)', () => {
     expect(screen.getByText('Edit item')).toBeTruthy()
   })
 
+  it('the picker search: several words in any order, accents ignored; a category name finds nothing (K295)', async () => {
+    const t = add('TEST Flour', { unit: 'kg', current_stock: 1, category_id: 'baking' })
+    add('TEST Crackers', { category_id: 'snacks', names: [{ name: 'TEST Farina di mandorle' }] })
+    add('TEST Zest', { category_id: 'baking', current_stock: 1, unit: 'kg' })
+    await openHome(t.id)
+    fireEvent.click(mergeButton())
+    const sheet = picker()
+    const boxes = () => within(sheet).queryAllByRole('checkbox').map((c) => c.getAttribute('aria-label'))
+    const type = (value) => fireEvent.change(within(sheet).getByLabelText('Search your items…'), { target: { value } })
+    type('MANDORLE  fàrina')
+    expect(boxes()).toEqual(['Merge TEST Crackers into TEST Flour'])
+    type('zest flour')
+    expect(boxes()).toEqual([])
+    type(categoryName('baking'))
+    expect(boxes()).toEqual([])
+  })
+
   it('test 1 on the screen: T 1 pcs + A 2 + B 3 → the question, "Merge", the toast, the editor closes; T 6 pcs', async () => {
     const t = add('TEST T', { current_stock: 1, min_stock: 1 })
     const a = add('TEST A', { current_stock: 2 })

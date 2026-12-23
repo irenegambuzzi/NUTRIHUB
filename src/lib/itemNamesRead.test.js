@@ -8,7 +8,7 @@ const { pantryItemFor, purchaseLine } = await import('./purchase')
 const { buildSuggestions, matchSuggestions } = await import('./nameSuggestions')
 const { lastPriceFor } = await import('./lastPrice')
 const { searchRank } = await import('./pantryFilters')
-const { matchesGrocerySearch, namesHint } = await import('./grocerySearch')
+const { cardMatchesSearch, matchesGrocerySearch, namesHint } = await import('./grocerySearch')
 
 // Stage 2 of round 6D (plan 9N): every place that reads a name also reads
 // the item's other names. Pure, so it works offline exactly like online.
@@ -218,23 +218,63 @@ describe('last price by name: report section F (K55)', () => {
 })
 
 describe('searching', () => {
-  const noCategory = () => null
-
-  it('HOME: another name is found, under the own name and the other fields', () => {
-    expect(searchRank(chips, 'corn', noCategory)).toBe(3)
-    expect(searchRank(chips, 'chips', noCategory)).toBe(1)
-    expect(searchRank(soap, 'svelt', noCategory)).toBe(3)
-    expect(searchRank(milk, 'corn', noCategory)).toBe(-1)
+  it('HOME: another name is found, under the own name', () => {
+    expect(searchRank(chips, 'corn')).toBe(3)
+    expect(searchRank(chips, 'chips')).toBe(1)
+    expect(searchRank(soap, 'svelt')).toBe(3)
+    expect(searchRank(milk, 'corn')).toBe(-1)
     expect(anyNameIncludes(chips, 'nuvole')).toBe(true)
     expect(anyNameIncludes(chips, 'chips')).toBe(true)
     expect(anyNameIncludes(milk, 'nuvole')).toBe(false)
   })
 
+  it('HOME: several words in any order, accents and capitals ignored', () => {
+    const cafe = item('c', 'Café Crème Latte', ['Caffè lungo'])
+    expect(searchRank(cafe, 'latte creme')).toBe(3)
+    expect(searchRank(cafe, 'CAFE')).toBe(1)
+    expect(searchRank(cafe, 'cafe creme')).toBe(1)
+    expect(searchRank(cafe, 'creme lat')).toBe(2)
+    expect(searchRank(cafe, 'lungo caffe')).toBe(3)
+    expect(searchRank(cafe, 'latte lungo')).toBe(3)
+    expect(anyNameIncludes(cafe, 'LATTE   creme')).toBe(true)
+    expect(anyNameIncludes(cafe, 'caffe lungo')).toBe(true)
+    expect(anyNameIncludes(cafe, 'latte lungo')).toBe(true)
+    expect(anyNameIncludes(cafe, 'latte corto')).toBe(false)
+  })
+
+  it('K295: no longer found by a category, a note or a lot', () => {
+    const rice = { ...item('r', 'Basmati', []), category_id: 'pantry', subcategory_id: 'grains', notes: 'from Asia', batch_lot: 'L42' }
+    expect(searchRank(rice, 'pantry')).toBe(-1)
+    expect(searchRank(rice, 'grains')).toBe(-1)
+    expect(searchRank(rice, 'asia')).toBe(-1)
+    expect(searchRank(rice, 'l42')).toBe(-1)
+    expect(searchRank(rice, 'basm')).toBe(1)
+  })
+
   it('SHOP: found by another name, with "In it: …"', () => {
     const entry = { name: 'Dish soap', category_id: null }
-    expect(matchesGrocerySearch(entry, 'svelt', noCategory, ['Svelto'])).toBe(true)
+    expect(matchesGrocerySearch(entry, 'svelt', ['Svelto'])).toBe(true)
     expect(namesHint(entry, 'svelt', ['Svelto'])).toBe('In it: Svelto')
     expect(namesHint(entry, 'dish', ['Svelto'])).toBeNull()
+  })
+
+  it('SHOP: several words, accents, and never the category name', () => {
+    const entry = { name: 'Pâte de Tomate', category_id: 'sauces' }
+    expect(matchesGrocerySearch(entry, 'tomate pate')).toBe(true)
+    expect(matchesGrocerySearch(entry, 'PATE tom')).toBe(true)
+    expect(matchesGrocerySearch(entry, 'tomate basil')).toBe(false)
+    expect(matchesGrocerySearch(entry, 'tomate basilico', ['Pesto al basilico'])).toBe(true)
+    expect(matchesGrocerySearch(entry, 'sauces')).toBe(false)
+    expect(matchesGrocerySearch(entry, 'basil pesto', ['Pesto al basilico'])).toBe(true)
+    expect(namesHint(entry, 'basil pesto', ['Pesto al basilico', 'Pesto rosso'])).toBe('In it: Pesto al basilico')
+    expect(namesHint(entry, 'tomate pate', ['Pesto'])).toBeNull()
+  })
+
+  it('SHOP card search: every word, in one text of the card', () => {
+    expect(cardMatchesSearch(['Truffle Cream Sauce', 'Salsa'], 'sauce truffle')).toBe(true)
+    expect(cardMatchesSearch(['Café au lait'], 'LAIT cafe')).toBe(true)
+    expect(cardMatchesSearch(['Truffle Cream Sauce'], 'truffle oil')).toBe(false)
+    expect(cardMatchesSearch(['Truffle Cream Sauce'], '   ')).toBe(true)
   })
 })
 

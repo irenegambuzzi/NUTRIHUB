@@ -339,6 +339,8 @@ describe('MONEY "Add expense": "It\'s another name of…" (K54)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Not this item' }))
     expect(screen.getByText('New in HOME (shown as New Item).')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: "It's another name of…" }))
+    typeIn('Search your items…', 'TIN  tea')
+    expect(screen.getByRole('button', { name: 'Tea Tin (1 pcs)' })).toBeTruthy()
     typeIn('Search your items…', 'tea t')
     fireEvent.click(screen.getByRole('button', { name: 'Tea Tin (1 pcs)' }))
     fireEvent.click(screen.getByRole('button', { name: /^Save purchase · €4\.50/ }))

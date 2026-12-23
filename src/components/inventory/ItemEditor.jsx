@@ -76,14 +76,14 @@ function initialState(item, prefill) {
 // With `namesReady` an item (or a group row) being edited also gets "Merge other
 // items into this one…" (K108, `onMerge(ids)` → whether it is done) and every
 // other name "Separate" (K114, `onSeparate(name)`); both wait while the form
-// has unsaved changes (K113). `categoryName(id)`: for the merge search.
+// has unsaved changes (K113).
 // `onSave(fields, { converted, names, firstWord })`: `converted` when the
 // stock was converted to a new unit ("Convert the numbers" / "Convert with
 // the pack size"), so its history row says the new stock, not a difference
 // (plan 9L K11); `names` the save_item_names payload, only when the names
 // changed; `firstWord`, a new item only: the word first typed before "Create
 // new", when the name was then changed (K58).
-export function ItemEditor({ item, parents, subsByParent, onAddCategory, onAddSubcategory, onSave, onClose, prefill = null, allParents = null, homeItems = null, onGoTo = null, optionLabel = goToLabel, namesReady = false, onMerge = null, onSeparate = null, categoryName = () => '' }) {
+export function ItemEditor({ item, parents, subsByParent, onAddCategory, onAddSubcategory, onSave, onClose, prefill = null, allParents = null, homeItems = null, onGoTo = null, optionLabel = goToLabel, namesReady = false, onMerge = null, onSeparate = null }) {
   const isGroup = Boolean(item?.is_group)
   const { suggest, remember } = useCategorySuggestions({ parents, subsByParent })
   const [startPick] = useState(() => (!item && prefill?.name ? suggest(prefill.name) : null))
@@ -642,7 +642,7 @@ export function ItemEditor({ item, parents, subsByParent, onAddCategory, onAddSu
             {unsaved && <p className="text-[11px] text-[var(--color-text-muted)]">Save changes first.</p>}
           </div>
         )}
-        {merging && <MergePicker target={item} items={homeItems ?? []} categoryName={categoryName} onMerge={onMerge} onClose={() => setMerging(false)} />}
+        {merging && <MergePicker target={item} items={homeItems ?? []} onMerge={onMerge} onClose={() => setMerging(false)} />}
 
         <div>
           <Label>Notes</Label>

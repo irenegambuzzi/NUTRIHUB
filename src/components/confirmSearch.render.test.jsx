@@ -182,6 +182,16 @@ describe('"Search this purchase…" (K201, K202)', () => {
     expect(screen.queryByText(/shown — the total counts all/)).toBeNull()
   })
 
+  it('several words: every one must be on the card, in any order, accents ignored', () => {
+    open([...RECEIPT(), card('c11', 'Café crème', 0)])
+    search('CREME  cafe')
+    expect(shownCards()).toEqual(['Café crème'])
+    search('creme basilico')
+    expect(shownCards()).toEqual([])
+    search('crè caf')
+    expect(shownCards()).toEqual(['Café crème'])
+  })
+
   it('finds a card by the small grey card name under the title, and by a name typed on line 2; whole cards', () => {
     data.pantry = [item('chips', 'Chips & Snacks', ['Corn Snack', 'Nuvole di drago']), item('tea', 'Tea Tin')]
     open([card('e1', 'Corn Snack', 1.39, { pantry_item_id: 'chips', category_id: 'snacks' }), card('e2', 'Tea Tin', 2, { pantry_item_id: 'tea' }), card('e3', 'Limone', 0.3)])

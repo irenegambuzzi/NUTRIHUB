@@ -10,11 +10,11 @@ import { searchRank } from '../../lib/pantryFilters'
 // "Merge other items into this one…" (plan 9N, K109–K112): which items go
 // into `target`, on top of its editor. Empty search: the items of the
 // target's main category, A–Z; typing: every item that matches, by the HOME
-// search (other names too). Ticked items stay on top under "Chosen", whatever
+// search (item names and other names only, K295). Ticked items stay on top under "Chosen", whatever
 // the search says. A variant of the target is always chosen and can't be
 // unticked (K70); stock that can't be converted is shown greyed with why.
 // `onMerge(ids)` asks the question and merges → whether it is done.
-export function MergePicker({ target, items, categoryName = () => '', onMerge, onClose }) {
+export function MergePicker({ target, items, onMerge, onClose }) {
   const rows = useMemo(() => mergeRows(target, items), [target, items])
   const variants = rows.filter((row) => row.variant)
   const [chosen, setChosen] = useState(() => new Set(variants.map((row) => row.item.id)))
@@ -34,7 +34,7 @@ export function MergePicker({ target, items, categoryName = () => '', onMerge, o
   const others = rows.filter((row) => !chosen.has(row.item.id))
   const listed = query
     ? others
-        .map((row) => ({ row, rank: searchRank(row.item, query, categoryName) }))
+        .map((row) => ({ row, rank: searchRank(row.item, query) }))
         .filter((r) => r.rank >= 0)
         .sort((a, b) => a.rank - b.rank)
         .map((r) => r.row)

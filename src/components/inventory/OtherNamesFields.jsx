@@ -6,6 +6,8 @@ import { purchaseUnitOptions } from '../../lib/units'
 // "Other names" in "Edit item" (plan 9N): each name with its own pack field
 // in the style of the item's ("pcs per pack"), and × to remove it. A name
 // that came from a merge has no ×: it leaves by being separated (K74).
+// "Purchase unit" starts with "— (per <stock unit>)": a name bought per stock
+// unit has no pack unit, and the list shows exactly what is stored (K298).
 // Every saved name has "Separate" (K114, `onSeparate(name)`), waiting while
 // the form has unsaved changes (`locked`, K113).
 // `drafts`: lib/itemNames.js nameDrafts; `problems`: draft key → note.
@@ -15,7 +17,11 @@ export function OtherNamesFields({ drafts, problems, stockUnit, onChange, onRemo
       <p className="text-xs font-bold text-[var(--color-primary)]">Other names</p>
       {drafts.map((draft) => {
         const units = purchaseUnitOptions(stockUnit, draft.unit)
-        const unit = draft.unit || units[0]
+        // The empty option is a real choice (K298): bought per stock unit, so no
+        // pack. A pack size needs a unit, so it waits for one (a size already
+        // there can still be cleared).
+        const perUnit = draft.unit || stockUnit
+        const noPackYet = !draft.unit && !draft.size.trim()
         const title = draft.name.trim() || 'the new name'
         return (
           <div key={draft.key} role="group" aria-label={`Other name ${title}`} className="space-y-1.5">
@@ -45,7 +51,8 @@ export function OtherNamesFields({ drafts, problems, stockUnit, onChange, onRemo
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <Label>Purchase unit</Label>
-                <Select value={unit} onChange={(e) => onChange(draft.key, { unit: e.target.value })} aria-label={`Purchase unit of ${title}`}>
+                <Select value={draft.unit} onChange={(e) => onChange(draft.key, { unit: e.target.value })} aria-label={`Purchase unit of ${title}`}>
+                  <option value="">— (per {stockUnit})</option>
                   {units.map((u) => (
                     <option key={u} value={u}>
                       {u}
@@ -54,8 +61,8 @@ export function OtherNamesFields({ drafts, problems, stockUnit, onChange, onRemo
                 </Select>
               </div>
               <div>
-                <Label>{stockUnit} per {unit}</Label>
-                <DecimalInput value={draft.size} onChange={(e) => onChange(draft.key, { size: e.target.value, unit })} aria-label={`${stockUnit} per ${unit} of ${title}`} />
+                <Label>{stockUnit} per {perUnit}</Label>
+                <DecimalInput value={draft.size} disabled={noPackYet} onChange={(e) => onChange(draft.key, { size: e.target.value, unit: draft.unit })} aria-label={`${stockUnit} per ${perUnit} of ${title}`} />
                 <DecimalHint value={draft.size} />
               </div>
             </div>

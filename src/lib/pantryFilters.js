@@ -1,5 +1,6 @@
 import { expiryState, shownStatus, stockFill } from './inventory'
 import { otherNames } from './itemNames'
+import { nameSearchRank } from './nameSearch'
 
 // Sorting, searching and filtering the pantry list.
 
@@ -22,16 +23,10 @@ export const SORTS = {
   recent: { label: 'Newest', fn: (a, b) => b.created_at.localeCompare(a.created_at) },
 }
 
-// 0 = exact name, 1 = name starts with, 2 = name contains, 3 = other
-// fields contain (the item's other names too), -1 = no match.
-export function searchRank(item, q, categoryName) {
-  const name = item.name.trim().toLowerCase()
-  if (name === q) return 0
-  if (name.startsWith(q)) return 1
-  if (name.includes(q)) return 2
-  const other = [item.notes, item.batch_lot, categoryName(item.category_id), item.subcategory_id && categoryName(item.subcategory_id), ...otherNames(item).map((element) => element.name)]
-  return other.some((s) => s && s.toLowerCase().includes(q)) ? 3 : -1
-}
+// 0 = exact name, 1 = name starts with, 2 = name contains, 3 = found through
+// an other name or through words scattered in a name, -1 = no match. Only the
+// item's names are searched (K295), by the rules of lib/nameSearch.js.
+export const searchRank = (item, query) => nameSearchRank(item.name, otherNames(item).map((element) => element.name), query)
 
 export function matchesExpiry(item, filter) {
   const state = expiryState(item)

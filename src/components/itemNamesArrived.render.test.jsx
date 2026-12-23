@@ -58,6 +58,21 @@ describe('"It arrived!"', () => {
     expect(kept).toEqual([])
   })
 
+  it('"Which item?": several words in any order, accents ignored; the category name finds nothing (K295)', async () => {
+    juice()
+    milk()
+    await open(db.add('orders', { item_name: 'Yoga', price: 2, quantity: 1, unit: 'pcs' }))
+    click(/^Add to an existing item/)
+    const search = (value) => fireEvent.change(screen.getByPlaceholderText('Search your items…'), { target: { value } })
+    const options = () => [...screen.getByLabelText('Item').options].map((o) => o.textContent)
+    search('PESCÀ  yoga')
+    expect(options()).toEqual(['Choose an item… (1)', 'Fruit Juice (3 pcs)'])
+    search('juice yoga pesca oat')
+    expect(options()).toEqual(['No item matches'])
+    search('beverages')
+    expect(options()).toEqual(['No item matches'])
+  })
+
   it('"Create a new item" with a similar other name: "Add it to …", the arrival goes there, then the word is kept', async () => {
     const item = juice()
     await open(db.add('orders', { item_name: 'Yoga Pescha', price: 2, quantity: 1, unit: 'pcs' }))
