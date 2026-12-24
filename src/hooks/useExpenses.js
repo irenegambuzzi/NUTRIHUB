@@ -108,28 +108,85 @@ export function useExpenseCategories() {
   return { categories, addCategory, renameCategory, moveCategory, deleteCategory }
 }
 
+// Which of these deleted expenses can't come back, because their purchase is
+// gone (reopened, undone, or its record deleted, maybe on another device):
+// the purchase itself, or the line of it that was linked to the expense.
+async function withoutPurchase(rows, lines) {
+  const tripIds = [...new Set(rows.map((e) => e.trip_id).filter(Boolean))]
+  if (!tripIds.length && !lines.length) return []
+  const trips = tripIds.length ? must(await supabase.from('shopping_trips').select('id').in('id', tripIds)) : []
+  const still = lines.length ? must(await supabase.from('shopping_trip_items').select('id').in('id', lines.map((l) => l.id))) : []
+  const has = (list, id) => list.some((row) => row.id === id)
+  return rows.filter((e) => (e.trip_id && !has(trips, e.trip_id)) || lines.some((l) => l.expense_id === e.id && !has(still, l.id)))
+}
+
+const removeAgain = async (ids) => {
+  if (ids.length) must(await supabase.from('expenses').delete().in('id', ids))
+}
+
+// Puts deleted expenses back, each linked to its purchase line again: without
+// that link "Reopen purchase" would leave the expense in MONEY, and the next
+// Confirm would count it twice. An expense and its link come back together or
+// not at all, so this can be repeated. → the expenses that stay deleted
+// because their purchase is gone, also when that happens while this runs.
+async function putBackExpenses(rows, lines) {
+  const gone = await withoutPurchase(rows, lines)
+  // One of them may be there from an Undo that failed halfway. (Never a merged
+  // expense: a purchase that goes leaves those as single expenses.)
+  await removeAgain(gone.filter((e) => !e.merged_at).map((e) => e.id))
+  const back = rows.filter((e) => !gone.includes(e))
+  const own = lines.filter((l) => back.some((e) => e.id === l.expense_id))
+  if (!back.length) return gone
+  try {
+    await inSteps(async (onFail) => {
+      onFail(() => removeAgain([...new Set(own.map((l) => l.expense_id))]))
+      must(await supabase.from('expenses').upsert(back))
+      for (const line of own) {
+        const linked = must(await supabase.from('shopping_trip_items').update({ expense_id: line.expense_id }).eq('id', line.id).select('id'))
+        if (!linked.length) throw new Error('This purchase changed meanwhile (on another device?).')
+      }
+    })
+  } catch (error) {
+    // The purchase went since it was looked up: once more, without it.
+    if (error.rolledBack && (await withoutPurchase(back, own)).length) return putBackExpenses(rows, lines)
+    throw error
+  }
+  if (tripItemStore.isStarted()) for (const line of own) tripItemStore.patchLocal([line.id], { expense_id: line.expense_id })
+  return gone
+}
+
+const staysDeletedText = (gone) =>
+  gone.length === 1
+    ? `"${gone[0].description || 'This expense'}" was not brought back: its purchase was reopened, undone or deleted meanwhile. Check MONEY before adding it again.`
+    : `${gone.length} expenses were not brought back: their purchase was reopened, undone or deleted meanwhile. Check MONEY before adding them again.`
+
 // Deletes right away; Undo puts the expenses back exactly and re-links
-// the grocery entries and orders that pointed to them (the database
-// unlinks them).
+// the purchase lines, grocery entries and orders that pointed to them (the
+// database unlinks them). An expense whose purchase is gone by then stays
+// deleted, and a toast says so.
 export function deleteExpenses(ids, message = ids.length === 1 ? 'Expense deleted' : `${ids.length} expenses deleted`) {
-  const refreshBoth = () => Promise.all([refreshExpenses(), refreshOrders()])
+  const refreshAll = () => Promise.all([refreshPurchases(), refreshOrders()])
   return deleteWithUndo({
     message,
     remove: async () => {
+      const lines = must(await supabase.from('shopping_trip_items').select('id, expense_id').in('expense_id', ids))
       const links = must(await supabase.from('grocery_items').select('id, expense_id').in('expense_id', ids))
       const orderLinks = await ordersLinkedTo(ids)
       const rows = must(await supabase.from('expenses').delete().in('id', ids).select())
       allExpenseStores().forEach((s) => s.removeLocal(ids))
+      if (lines.length && tripItemStore.isStarted()) tripItemStore.patchLocal(lines.map((l) => l.id), { expense_id: null })
       if (orderLinks.length) await refreshOrders()
-      return { rows, links, orderLinks }
+      return { rows, lines, links, orderLinks }
     },
-    restore: async ({ rows, links, orderLinks }) => {
-      if (rows.length) must(await supabase.from('expenses').upsert(rows))
-      for (const link of links) must(await supabase.from('grocery_items').update({ expense_id: link.expense_id }).eq('id', link.id))
-      for (const link of orderLinks) must(await supabase.from('orders').update({ expense_id: link.expense_id }).eq('id', link.id))
-      await refreshBoth()
+    restore: async ({ rows, lines, links, orderLinks }) => {
+      const gone = await putBackExpenses(rows, lines)
+      const isBack = (link) => !gone.some((e) => e.id === link.expense_id)
+      for (const link of links.filter(isBack)) must(await supabase.from('grocery_items').update({ expense_id: link.expense_id }).eq('id', link.id))
+      for (const link of orderLinks.filter(isBack)) must(await supabase.from('orders').update({ expense_id: link.expense_id }).eq('id', link.id))
+      if (gone.length) showToast({ message: staysDeletedText(gone), tone: 'error' })
+      await refreshAll()
     },
-    onFail: refreshBoth,
+    onFail: refreshAll,
   })
 }
 

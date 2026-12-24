@@ -479,9 +479,9 @@ export function ExpensesPage() {
       />
 
       <section className="space-y-4">
-        <div className="flex justify-between items-center">
+        <div className="flex flex-wrap justify-between items-center gap-2">
           <h2 className="text-xl font-extrabold text-[var(--color-primary)]">Expenses</h2>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-mono font-bold text-[var(--color-accent)] bg-[var(--color-surface)] px-3 py-1.5 rounded-full border border-[var(--color-border)] shadow-sm">
               €{total.toFixed(2)}
             </span>

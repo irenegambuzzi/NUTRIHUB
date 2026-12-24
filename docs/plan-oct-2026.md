@@ -7974,8 +7974,18 @@ reads all names of a card together. Next decision number: **K319**.
 - Undo pressed on another device within its 20 seconds, while this device
   removes leftover files, can bring back a photo without its file.
 - A photo moved to a later day while the panel is open stays.
-- Known, not changed: Undo of "Delete expense only" brings the expense back but
-  not its link to the purchase line.
+- Undo of "Delete expense only" (fixed after 9S, `useExpenses.js`
+  `deleteExpenses`): the expense comes back together with its link to the
+  purchase line, or not at all, so "Reopen purchase" / "Undo purchase" delete
+  it again, "Edit expense" corrects its line, and "Incomplete" goes in
+  Receipts. When the purchase is gone by then (Reopen, Undo purchase, Split,
+  Delete record, also on another device), the expense stays deleted, also not as a
+  single one, because it could be counted twice: a message says so, without
+  Retry; the other expenses of the same Undo come back. An expense brought
+  back by Undo before this fix keeps its missing link.
+- The headings of MONEY (Income, Transfers, Orders, Expenses) let their buttons
+  go to the next line, so the page can't be moved sideways at 320, 375 and
+  390 px. From 768 px they are as before.
 
 **Tests.** New: `src/lib/grocerySearch.test.js`, `src/lib/photoCleanup.test.js`
 and `supabase/moneyPhotos.test.jsx` (the real MONEY and SHOP pages over the
@@ -7985,6 +7995,9 @@ tests. Tests that said the old "Add to HOME" rule now tick it, or say the new
 rule. 152 files, 2876 → 155 files, 2942 tests. Lint: only the old warning `supabase/migrations.test.js:538`.
 Build ok. Looked at in a
 browser with made-up data at 390 px; not on an iPhone.
+The Undo and heading fixes: new `supabase/undoDeletedExpense.test.jsx` (the
+real pages over the real SQL in PGlite), 155 files, 2942 → 156 files, 2958
+tests; the headings measured in a browser at 320, 375, 390, 768 and 1280 px.
 
 ---
 

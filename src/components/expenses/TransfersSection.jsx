@@ -35,7 +35,7 @@ export function TransfersSection({ rows, allRows, ready, jointNow }) {
 
   return (
     <section className="space-y-4">
-      <div className="flex justify-between items-center gap-2">
+      <div className="flex flex-wrap justify-between items-center gap-2">
         <h2 className="text-xl font-extrabold text-[var(--color-primary)]">Transfers</h2>
         {ready === true && !form && (
           <Button variant="ghost" onClick={() => setForm({ kind: 'add' })} className="min-h-9 px-3 py-1.5 text-xs">
