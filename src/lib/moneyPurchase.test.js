@@ -401,10 +401,10 @@ describe('plan 9S, K274: "Add to HOME" until it is touched', () => {
   it('"It is another name of…" turns it on', () => {
     expect(line({ name: 'Popped Maize', attachedTo: 'snack' }, { namesReady: true })).toMatchObject({ home: true, attached: { id: 'snack' }, add: 1 })
   })
-  it('a photo makes a single expense a purchase, and its id is sent (K312)', () => {
+  it('a photo makes a single expense a purchase (K312); its row is made after the purchase, so no id is sent (9T, K320)', () => {
     const lines = [line({ name: 'Dinner' })]
     expect(savesAsPlainExpense(lines, 0)).toBe(true)
     expect(savesAsPlainExpense(lines, 1)).toBe(false)
-    expect(moneyPurchasePayload({ id: 't', date: 'd', paidBy: 'x', lines, budgetFor: () => null, photoIds: ['p1', 'p2'] }).photo_ids).toEqual(['p1', 'p2'])
+    expect(moneyPurchasePayload({ id: 't', date: 'd', paidBy: 'x', lines, budgetFor: () => null }).photo_ids).toEqual([])
   })
 })

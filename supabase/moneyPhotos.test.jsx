@@ -30,12 +30,10 @@ const { dismissToast, getToasts, runToastAction } = await import('../src/lib/fee
 const { OFFLINE_MESSAGE } = await import('../src/lib/db')
 const { setOnlineForTest } = await import('../src/lib/connection')
 const { localDateString } = await import('../src/lib/expensePeriods')
-const { formatTypedDate } = await import('../src/lib/dateInput')
 const { ACCOUNT_OPTIONS } = await import('../src/lib/payers')
 
 const [P1] = ACCOUNT_OPTIONS.map((o) => o.value)
 const TODAY = localDateString()
-const DAY = formatTypedDate(TODAY)
 const LOST = { data: null, error: { message: 'Failed to fetch' } }
 
 let db
@@ -142,7 +140,7 @@ describe('MONEY "Add an expense" with receipt photos (K312)', () => {
     await closed()
     const trip = await one('select id, source, trip_date::text, total::float from shopping_trips')
     expect(trip).toMatchObject({ source: 'money', trip_date: TODAY, total: 5.5 })
-    expect((await photos()).map((p) => [p.trip_id, p.receipt_date])).toEqual([[trip.id, TODAY], [trip.id, TODAY]])
+    await waitFor(async () => expect((await photos()).map((p) => [p.trip_id, p.receipt_date])).toEqual([[trip.id, TODAY], [trip.id, TODAY]]))
     expect(storage.files.size).toBe(2)
   })
 
@@ -160,7 +158,7 @@ describe('MONEY "Add an expense" with receipt photos (K312)', () => {
     await closed()
     const [expense] = await rows('select trip_id, amount::float, description from expenses')
     expect(expense).toMatchObject({ amount: 13.6, description: 'Test dinner' })
-    expect((await photos())[0].trip_id).toBe(expense.trip_id)
+    await waitFor(async () => expect((await photos())[0]?.trip_id).toBe(expense.trip_id))
     expect(await rows('select id from pantry_items')).toEqual([])
   })
 
@@ -179,16 +177,18 @@ describe('MONEY "Add an expense" with receipt photos (K312)', () => {
     expect(await photos()).toEqual([])
   })
 
-  it('Cancel takes the photos away with one Undo; a photo alone counts as not saved yet', async () => {
+  it('Cancel takes the files away, and there never was a row (9T, K320); a photo alone counts as not saved yet', async () => {
     await money()
     await addForm()
     expect(form().hasAttribute('data-unsaved')).toBe(false)
     await attach(2)
     expect(form().hasAttribute('data-unsaved')).toBe(true)
+    expect(storage.files.size).toBe(2)
+    expect(await photos()).toEqual([])
     press('Cancel', within(form()))
-    await waitFor(async () => expect(await photos()).toEqual([]))
-    await undo('2 receipt photos deleted')
-    expect((await photos()).map((p) => [p.trip_id, p.receipt_date])).toEqual([[null, TODAY], [null, TODAY]])
+    await waitFor(() => expect(storage.files.size).toBe(0))
+    expect(await photos()).toEqual([])
+    expect(getToasts()).toEqual([])
     expect(await rows('select id from expenses')).toEqual([])
   })
 
@@ -203,10 +203,12 @@ describe('MONEY "Add an expense" with receipt photos (K312)', () => {
     await waitFor(() => expect(toastSaying("Couldn't save")).toBeTruthy())
     expect(screen.getByLabelText('Name').value).toBe('Test dinner')
     expect(within(form()).getAllByLabelText('Remove this receipt photo')).toHaveLength(1)
-    expect(await photos()).toHaveLength(1)
+    expect(await photos()).toEqual([])
+    expect(storage.files.size).toBe(1)
     answer = null
     save()
     await closed()
+    await waitFor(async () => expect(await photos()).toHaveLength(1))
     expect(await rows('select amount::float from expenses')).toEqual([{ amount: 10 }])
     expect(await rows('select id from shopping_trips')).toHaveLength(1)
   })
@@ -237,7 +239,7 @@ describe('MONEY "Add an expense" with receipt photos (K312)', () => {
     const trips = await rows('select id from shopping_trips')
     expect(trips).toHaveLength(1)
     expect(await rows('select amount::float from expenses')).toEqual([{ amount: 10 }])
-    expect((await photos()).map((p) => p.trip_id)).toEqual([trips[0].id, trips[0].id])
+    await waitFor(async () => expect((await photos()).map((p) => p.trip_id)).toEqual([trips[0].id, trips[0].id]))
   })
 
   it('… the same with the photo taken away in between: one plain expense', async () => {
@@ -324,18 +326,20 @@ describe('the photos of a purchase in MONEY (K312)', () => {
     expect(await numbers()).toEqual(before)
   })
 
-  it('"Undo purchase" says the photo stays, and it does, without the purchase', async () => {
+  it('"Undo purchase" says how many photos go, and they do, files too (9T, K320)', async () => {
     const id = await purchase([{ name: 'Test bread', line_total: 2 }])
     await rows(`insert into receipt_photos (receipt_date, trip_id, path) values ($1, $2, 'x/made-up.jpg')`, [TODAY, id])
+    storage.files.set('x/made-up.jpg', { size: 1, created_at: new Date().toISOString() })
     await money()
     await openPurchase()
     press('Undo purchase', within(purchaseRow()))
     const dialog = await screen.findByRole('dialog')
-    expect(dialog.textContent).toContain(`Its receipt photo stays in SHOP, Receipts, on ${DAY}.`)
+    expect(dialog.textContent).toContain('Its 1 receipt photo is deleted too.')
     press('Undo purchase', within(dialog))
-    await waitFor(() => expect(toastSaying('Purchase undone')?.message).toContain(`Its receipt photo stays in SHOP, Receipts, on ${DAY}.`))
+    await waitFor(() => expect(toastSaying('Purchase undone')?.message).toContain('1 receipt photo deleted.'))
     expect(await rows('select id from expenses')).toEqual([])
-    expect((await photos()).map((p) => [p.trip_id, p.receipt_date])).toEqual([[null, TODAY]])
+    expect(await photos()).toEqual([])
+    await waitFor(() => expect(storage.files.size).toBe(0))
   })
 
   it('without photos the messages are as before', async () => {
@@ -401,7 +405,7 @@ describe('SHOP → Receipts "Delete old photos…" (K313)', () => {
     const onDay = await photo(3, '2026-09-01', { size: 500000 })
     const later = await photo(4, '2026-10-05', { folder: '2026-08-01', size: 500000 })
     await openPanel('01/09/2026')
-    expect(panel().getByText('All photos now: 4 photos · 3.0 MB')).toBeTruthy()
+    expect(panel().getByText('SHOP photos now: 4 photos · 3.0 MB')).toBeTruthy()
     expect(panel().getByText('Before 01/09/2026: 2 photos · 2.0 MB')).toBeTruthy()
     press('Delete 2 photos', panel())
     const dialog = await screen.findByRole('dialog')
@@ -418,8 +422,8 @@ describe('SHOP → Receipts "Delete old photos…" (K313)', () => {
   it('nothing before the day: says so, no delete button; an unknown size is not guessed', async () => {
     await photo(1, '2026-10-05', { file: false })
     await openPanel('01/09/2026')
-    expect(panel().getByText('All photos now: 1 photo')).toBeTruthy()
-    expect(panel().getByText('No photos before 01/09/2026.')).toBeTruthy()
+    expect(panel().getByText('SHOP photos now: 1 photo')).toBeTruthy()
+    expect(panel().getByText('No SHOP photos before 01/09/2026.')).toBeTruthy()
     expect(panel().queryByRole('button', { name: /^Delete \d/ })).toBeNull()
   })
 
@@ -455,7 +459,7 @@ describe('SHOP → Receipts "Delete old photos…" (K313)', () => {
     expect(await deleteOldPhotos({ photos: old, date: '2026-09-01' })).toEqual({ asked: 120, deleted: 100, sure: true, stopped: true, loose: 0 })
     expect(storage.files.size).toBe(70)
     answer = null
-    const again = await readPhotosAndFiles()
+    const again = await readPhotosAndFiles('shop')
     expect(again.photos).toHaveLength(20)
     expect(again.loose).toHaveLength(50)
     expect(await deleteOldPhotos({ photos: again.photos, date: '2026-09-01' })).toEqual({ asked: 20, deleted: 20, sure: true, stopped: false, loose: 50 })

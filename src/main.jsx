@@ -10,15 +10,19 @@ import { flush, setFlushGate } from './lib/offlineQueue'
 import { startSession, whenRenewed } from './lib/session'
 import { refreshStartedStores } from './lib/tableStore'
 import { confirmDraft } from './lib/draftSync'
+import { setOwedPhotosGate, settleOwedPhotos, startOwedPhotos } from './hooks/purchasePhotos'
 
 // Login first: offline changes are sent only with a session, as soon as
 // one starts (and changes made offline last time, if any).
-// The same for what was typed on "Confirm purchase" and not sent yet.
+// The same for what was typed on "Confirm purchase" and not sent yet, and for
+// receipt photos of MONEY that an interruption left between two states.
 setFlushGate(isSignedIn)
 confirmDraft.setGate(isSignedIn)
+setOwedPhotosGate(isSignedIn)
 whenSignedIn(() => {
   flush()
   confirmDraft.flush()
+  settleOwedPhotos()
 })
 startAuth()
 // Renews the login when the page comes back or the device wakes, and
@@ -26,6 +30,7 @@ startAuth()
 startSession()
 whenRenewed(refreshStartedStores)
 startOfflineSync()
+startOwedPhotos()
 // Watches for new versions of the app.
 startAppUpdates()
 

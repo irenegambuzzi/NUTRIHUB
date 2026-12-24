@@ -84,25 +84,29 @@ export const receiptPhotoStore = createTableStore({
 })
 
 // Confirmed purchases (supabase/014), newest first, with what each did
-// per item and their expenses; loaded with Receipts.
+// per item and their expenses; loaded with Receipts and MONEY. Read in pages:
+// a long receipt has many lines, and one request returns 1000 rows at most.
 export const tripStore = createTableStore({
   name: 'shopping_trips',
   table: 'shopping_trips',
-  query: (q) => q.order('trip_date', { ascending: false }),
+  query: (q) => q.order('trip_date', { ascending: false }).order('id'),
+  paginate: true,
   compare: newestFirst('trip_date'),
 })
 
 export const tripItemStore = createTableStore({
   name: 'shopping_trip_items',
   table: 'shopping_trip_items',
-  query: (q) => q.order('position'),
+  query: (q) => q.order('position').order('id'),
+  paginate: true,
   compare: (a, b) => (a.position ?? 0) - (b.position ?? 0),
 })
 
 export const tripExpenseStore = createTableStore({
   name: 'trip_expenses',
   table: 'expenses',
-  query: (q) => q.not('trip_id', 'is', null),
+  query: (q) => q.not('trip_id', 'is', null).order('id'),
+  paginate: true,
   accept: (row) => row.trip_id != null,
 })
 
@@ -230,18 +234,6 @@ export const incomeUsageStore = createTableStore({
   optional: true,
 })
 
-// Receipts: every expense in one category (Groceries), loaded only when
-// the Receipts view is opened.
-export const expensesInCategory = storeFamily((categoryId) =>
-  createTableStore({
-    name: 'receipts',
-    table: 'expenses',
-    query: (q) => q.eq('category_id', categoryId).order('expense_date', { ascending: false }),
-    accept: (row) => row.category_id === categoryId,
-    compare: newestFirst('expense_date'),
-  })
-)
-
 // Just which category each expense is in, for the category manager's
 // usage counts (all years); loaded when the manager opens.
 export const expenseUsageStore = createTableStore({
@@ -326,7 +318,7 @@ export const confirmDraftStore = createTableStore({
 
 // Every expense store in use, so a write can update all of them.
 export const allExpenseStores = () =>
-  [...expensesSince.all(), ...expensesBefore.all(), ...expensesInCategory.all(), expenseUsageStore, shopUsageStore, tripExpenseStore].filter((s) => s.isStarted())
+  [...expensesSince.all(), ...expensesBefore.all(), expenseUsageStore, shopUsageStore, tripExpenseStore].filter((s) => s.isStarted())
 
 export const recipeStore = createTableStore({
   name: 'recipes',

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { goneSummary, photosStayText, purchaseUndo, tripState } from './trips'
+import { goneSummary, isShopPurchase, photosGoText, purchaseUndo, tripState } from './trips'
 
 const items = [
   { id: 'i1', name: 'Tea', line_total: 2, expense_id: 'e1', pantry_item_id: null, stock_added: 2, pantry_created: false },
@@ -59,12 +59,14 @@ describe('how a purchase is undone, by where it was made', () => {
   })
 })
 
-describe('what an undone purchase says about its photos (plan 9S, K312)', () => {
-  it('nothing without photos; one or more; one day or more', () => {
-    const photo = (receipt_date) => ({ receipt_date })
-    expect(photosStayText([])).toBe('')
-    expect(photosStayText([photo('2026-10-16')])).toBe(' Its receipt photo stays in SHOP, Receipts, on 16/10/2026.')
-    expect(photosStayText([photo('2026-10-16'), photo('2026-10-16')])).toBe(' Its receipt photos stay in SHOP, Receipts, on 16/10/2026.')
-    expect(photosStayText([photo('2026-10-16'), photo('2026-10-17')])).toBe(' Its receipt photos stay in SHOP, Receipts, on their days.')
+describe('what the questions say about the photos of a MONEY purchase (plan 9T, K320)', () => {
+  it('nothing without photos; one; more', () => {
+    expect(photosGoText([])).toBe('')
+    expect(photosGoText()).toBe('')
+    expect(photosGoText([{}])).toBe(' Its 1 receipt photo is deleted too.')
+    expect(photosGoText([{}, {}])).toBe(' Its 2 receipt photos are deleted too.')
+  })
+  it('SHOP purchases are the ones Receipts shows (K319)', () => {
+    expect([undefined, 'shop', 'money', 'merged'].map((source) => isShopPurchase({ source }))).toEqual([true, true, false, false])
   })
 })

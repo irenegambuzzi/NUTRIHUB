@@ -16,9 +16,6 @@ vi.mock('../../lib/stores', async (original) => {
   return { ...stores, tripStore: rows('trips'), tripItemStore: rows('items'), tripExpenseStore: rows('expenses'), groceryStore: { useRows: () => ({ rows: [], loaded: true }) }, pantryStore: { useRows: () => ({ rows: [], loaded: true }) } }
 })
 vi.mock('../../hooks/useExpenses', () => ({
-  useExpenseCategories: () => ({ categories: [] }),
-  useCategoryExpenses: () => ({ expenses: [], loaded: true }),
-  deleteExpenses: vi.fn(),
   setReceiptLineAmount: vi.fn(),
 }))
 vi.mock('../../hooks/useReceiptPhotos', () => ({ useReceiptPhotos: () => ({ photos: [], addPhoto: vi.fn(), replacePhoto: vi.fn(), movePhoto: vi.fn(), deletePhoto: vi.fn() }) }))
@@ -46,7 +43,7 @@ describe('Receipts show the discounts of a purchase like MONEY does', () => {
   })
 
   it('a per-item discount: "€80.00 → €56.00 (−30%)"; a purchase without any discount shows nothing extra', () => {
-    data.trips = [{ id: 't1', trip_date: '2026-10-21', source: 'money', coupon_kind: null, coupon_total: 0 }]
+    data.trips = [{ id: 't1', trip_date: '2026-10-21', source: 'shop', coupon_kind: null, coupon_total: 0 }]
     data.items = [line(1, 'Test sneakers', 80, 56, 0, { item_discount_kind: 'percent', item_discount_value: 30 }), line(2, 'Test plain', 5, 5, 0, { list_total: null })]
     data.expenses = [56, 5].map((amount, i) => ({ id: `e-${i + 1}`, trip_id: 't1', amount }))
     render(<ReceiptsView />)

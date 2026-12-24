@@ -535,9 +535,9 @@ describe('017: income categories, locked like the rest', () => {
 
   it('renames and moves categories in place: same id, same color, same entries, no new rows (expenses and income)', async () => {
     await as('authenticated', MEMBER, async () => {
-      for (const [table, colors, entries, entryTable] of [
-        ['expense_categories', 'expense_category_colors', 'expenses', 'expenses'],
-        ['income_categories', 'income_category_colors', 'income', 'income'],
+      for (const [table, colors, entryTable] of [
+        ['expense_categories', 'expense_category_colors', 'expenses'],
+        ['income_categories', 'income_category_colors', 'income'],
       ]) {
         const col = table === 'expense_categories' ? { extra: '', vals: '' } : { extra: ", income_type", vals: ", 'other'" }
         const main = (await rows(`insert into ${table} (name) values ('Going Out X') returning id`))[0].id

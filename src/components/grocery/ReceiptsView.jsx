@@ -1,15 +1,15 @@
 import { useMemo, useState } from 'react'
-import { AlertTriangle, ListChecks, RotateCcw, ShoppingCart, Split, Trash2 } from 'lucide-react'
+import { AlertTriangle, ListChecks, RotateCcw, ShoppingCart, Trash2 } from 'lucide-react'
 import { Card } from '../ui/Card'
 import { PhotoPicker, PhotoThumb, PhotoViewer } from './ReceiptPhoto'
 import { PriceCheck } from './PriceCheck'
 import { DeleteOldPhotos } from './DeleteOldPhotos'
-import { deleteExpenses, setReceiptLineAmount, useCategoryExpenses, useExpenseCategories } from '../../hooks/useExpenses'
+import { setReceiptLineAmount } from '../../hooks/useExpenses'
 import { useReceiptPhotos } from '../../hooks/useReceiptPhotos'
 import { askUndoPurchase, deleteTripRecord } from '../../hooks/usePurchase'
-import { cardCount, goneSummary, purchaseUndo, tripState } from '../../lib/trips'
+import { cardCount, goneSummary, isShopPurchase, tripState } from '../../lib/trips'
 import { askDialog, confirmDialog } from '../../lib/feedback'
-import { groupByDate, normName } from '../../lib/grocery'
+import { normName } from '../../lib/grocery'
 import { lineHistory, purchaseCouponNote } from '../../lib/discounts'
 import { purchasedQuantityLabel } from '../../lib/packSize'
 import { localDateString, parseLocalDate } from '../../lib/week'
@@ -17,15 +17,13 @@ import { groceryStore, pantryStore, tripExpenseStore, tripItemStore, tripStore }
 
 const longDate = (date) => parseLocalDate(date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 
-// Receipts: every confirmed purchase (shopping trip) with its items,
-// expenses and receipt photos — which can be reopened as a whole — and,
-// from before purchases were confirmed in one go, each day's Groceries
-// expenses. Loaded only when this view is open.
+// Receipts: every purchase confirmed in SHOP with its items, expenses (also
+// those merged into it) and receipt photos — which can be reopened as a whole
+// — and the photos without a purchase, on their day. Purchases made in MONEY,
+// their photos and single expenses are only in MONEY (plan 9T, K319). Loaded
+// only when this view is open.
 export function ReceiptsView() {
-  const { categories } = useExpenseCategories()
-  const groceriesId = categories.find((c) => c.name === 'Groceries' && !c.parent_id)?.id
-  const { expenses, loaded } = useCategoryExpenses(groceriesId)
-  const { rows: trips } = tripStore.useRows()
+  const { rows: trips, loaded } = tripStore.useRows()
   const { rows: tripItems } = tripItemStore.useRows()
   const { rows: tripExpenses } = tripExpenseStore.useRows()
   const { photos, addPhoto, replacePhoto, movePhoto, deletePhoto } = useReceiptPhotos()
@@ -35,23 +33,23 @@ export function ReceiptsView() {
   const [checking, setChecking] = useState(null) // a receipt key
   const [busy, setBusy] = useState(false)
 
-  // Confirmed purchases and (older) days, newest first.
+  // Confirmed purchases and days with photos only, newest first.
   const receipts = useMemo(() => {
     // Each purchase as it really is now (parts may have been deleted by
     // hand): its total and lines come from what's left.
-    const cards = trips.map((trip) => {
+    const cards = trips.filter(isShopPurchase).map((trip) => {
       const items = tripItems.filter((i) => i.trip_id === trip.id)
       const list = tripExpenses.filter((e) => e.trip_id === trip.id)
       const state = tripState(items, list)
       return { key: `trip:${trip.id}`, trip, date: trip.trip_date, items, list, state, total: state.total, photos: photos.filter((p) => p.trip_id === trip.id) }
     })
-    const days = new Map(groupByDate(expenses.filter((e) => !e.trip_id)).map((r) => [r.date, { ...r, key: `day:${r.date}`, photos: [] }]))
+    const days = new Map()
     for (const photo of photos.filter((p) => !p.trip_id)) {
-      if (!days.has(photo.receipt_date)) days.set(photo.receipt_date, { key: `day:${photo.receipt_date}`, date: photo.receipt_date, list: [], total: 0, photos: [] })
+      if (!days.has(photo.receipt_date)) days.set(photo.receipt_date, { key: `day:${photo.receipt_date}`, date: photo.receipt_date, list: [], photos: [] })
       days.get(photo.receipt_date).photos.push(photo)
     }
     return [...cards, ...days.values()].sort((a, b) => b.date.localeCompare(a.date))
-  }, [trips, tripItems, tripExpenses, expenses, photos])
+  }, [trips, tripItems, tripExpenses, photos])
 
   // The grocery entry a receipt line came from (if still there), and its
   // pantry item for unit conversions.
@@ -66,7 +64,7 @@ export function ReceiptsView() {
   const askDate = (title, value) =>
     askDialog({
       title,
-      message: 'Which shopping day is this receipt from? The photo is linked to that day’s items.',
+      message: 'Which shopping day is this receipt from? The photo is shown on that day.',
       fields: [{ name: 'date', type: 'date', required: true, label: 'Shopping day', value }],
       confirmLabel: 'Save',
     })
@@ -87,9 +85,8 @@ export function ReceiptsView() {
     }
   }
 
-  // Undoes what's left of the purchase the way it was made — Reopen (SHOP),
-  // Undo purchase (MONEY) or Split (merged expenses, never deleted); parts
-  // deleted by hand are skipped and named afterwards.
+  // Reopens what's left of the purchase; parts deleted by hand are skipped
+  // and named afterwards.
   const reopen = ({ trip, items, total, state, photos: own }) => askUndoPurchase(trip, { count: items.length + state.merged.length, cards: cardCount(items) + state.merged.length, total, gone: goneSummary(state.lines), photos: own })
 
   // Removes only the record of the purchase; stock and expenses stay.
@@ -113,13 +110,13 @@ export function ReceiptsView() {
         <PhotoPicker onFile={(file) => add(file)} disabled={busy} />
         {busy && <p className="text-[11px] text-[var(--color-text-muted)]">Uploading…</p>}
       </Card>
-      <DeleteOldPhotos />
+      <DeleteOldPhotos part="shop" />
 
       {!loaded ? (
         <p className="text-xs text-[var(--color-text-muted)] text-center py-6">Loading receipts…</p>
       ) : receipts.length === 0 ? (
         <Card className="text-center rounded-3xl">
-          <p className="text-xs text-[var(--color-text-muted)]">No receipts yet — they appear here when you confirm a purchase.</p>
+          <p className="text-xs text-[var(--color-text-muted)]">No receipts yet — purchases you confirm in SHOP and receipt photos you add here appear here.</p>
         </Card>
       ) : (
         receipts.map((receipt) => {
@@ -131,21 +128,12 @@ export function ReceiptsView() {
                   {trip && <ShoppingCart size={13} className="text-[var(--color-primary)]" />}
                   {longDate(date)}
                 </span>
-                <div className="flex items-center gap-2">
+                {trip && (
                   <span className="text-right">
                     <span className="text-xs font-mono font-bold text-[var(--color-accent)] block">€{total.toFixed(2)}</span>
-                    {trip && purchaseCouponNote(trip) && <span className="text-[10px] text-emerald-300 block">{purchaseCouponNote(trip)}</span>}
+                    {purchaseCouponNote(trip) && <span className="text-[10px] text-emerald-300 block">{purchaseCouponNote(trip)}</span>}
                   </span>
-                  {!trip && list.length > 0 && (
-                    <button
-                      onClick={() => deleteExpenses(list.map((e) => e.id), `Receipt from ${parseLocalDate(date).toLocaleDateString('en-GB')} deleted`)}
-                      aria-label="Delete this receipt's expenses"
-                      className="text-[var(--color-icon-muted)] hover:text-red-400 transition"
-                    >
-                      <Trash2 size={13} />
-                    </button>
-                  )}
-                </div>
+                )}
               </div>
 
               <div className="flex items-center gap-2 mb-2 overflow-x-auto">
@@ -164,8 +152,8 @@ export function ReceiptsView() {
               </div>
 
               <div className="space-y-1">
-                {trip
-                  ? receipt.state.lines.map(({ item: i, amount, expenseGone, pantryGone }) => (
+                {trip &&
+                  receipt.state.lines.map(({ item: i, amount, expenseGone, pantryGone }) => (
                       <div key={i.id} className="flex justify-between gap-2 text-xs text-[var(--color-text-soft)]">
                         <span className="min-w-0">
                           {i.name}
@@ -182,12 +170,6 @@ export function ReceiptsView() {
                           {amount.toFixed(2)}
                         </span>
                       </div>
-                    ))
-                  : list.map((e) => (
-                      <div key={e.id} className="flex justify-between text-xs text-[var(--color-text-soft)]">
-                        <span>{e.description || 'Item'}</span>
-                        <span className="font-mono">€{Number(e.amount).toFixed(2)}</span>
-                      </div>
                     ))}
                 {trip &&
                   receipt.state.merged.map((e) => (
@@ -198,7 +180,7 @@ export function ReceiptsView() {
                       <span className="font-mono shrink-0">€{Number(e.amount).toFixed(2)}</span>
                     </div>
                   ))}
-                {!trip && list.length === 0 && <p className="text-[11px] text-[var(--color-text-muted)]">No checked-off items on this day.</p>}
+                {!trip && <p className="text-[11px] text-[var(--color-text-muted)]">{cardPhotos.length === 1 ? 'A receipt photo without a purchase.' : 'Receipt photos without a purchase.'}</p>}
               </div>
 
               {trip && receipt.state.incomplete && (
@@ -213,16 +195,14 @@ export function ReceiptsView() {
                     onClick={() => reopen(receipt)}
                     className="min-h-9 flex items-center gap-1.5 text-[11px] font-bold text-[var(--color-text-muted)] hover:text-[var(--color-accent)]"
                   >
-                    {purchaseUndo(trip.source).kind === 'split' ? <Split size={12} /> : <RotateCcw size={12} />} {purchaseUndo(trip.source).label}
+                    <RotateCcw size={12} /> Reopen purchase
                   </button>
-                  {purchaseUndo(trip.source).kind !== 'split' && (
-                    <button
-                      onClick={() => deleteRecord(receipt)}
-                      className="min-h-9 flex items-center gap-1.5 text-[11px] font-bold text-[var(--color-text-muted)] hover:text-rose-400"
-                    >
-                      <Trash2 size={12} /> Delete record
-                    </button>
-                  )}
+                  <button
+                    onClick={() => deleteRecord(receipt)}
+                    className="min-h-9 flex items-center gap-1.5 text-[11px] font-bold text-[var(--color-text-muted)] hover:text-rose-400"
+                  >
+                    <Trash2 size={12} /> Delete record
+                  </button>
                 </div>
               )}
             </Card>
@@ -243,10 +223,14 @@ export function ReceiptsView() {
             setViewing(null)
             await deletePhoto(photo)
           }}
-          onCheckPrices={(photo) => {
-            setViewing(null)
-            setChecking(photo.trip_id ? `trip:${photo.trip_id}` : `day:${photo.receipt_date}`)
-          }}
+          onCheckPrices={
+            receipts.some((r) => r.trip && r.trip.id === viewing.trip_id && r.list.length > 0)
+              ? (photo) => {
+                  setViewing(null)
+                  setChecking(`trip:${photo.trip_id}`)
+                }
+              : null
+          }
         />
       )}
 

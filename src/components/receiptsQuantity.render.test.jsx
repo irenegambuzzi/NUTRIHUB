@@ -30,7 +30,6 @@ vi.mock('../lib/stores', async (original) => ({
 }))
 vi.mock('../hooks/useExpenses', () => ({
   useExpenseCategories: () => ({ categories: [{ id: 'g', name: 'Groceries', parent_id: null }] }),
-  useCategoryExpenses: () => ({ expenses: [], loaded: true }),
   deleteExpenses: vi.fn(),
   setReceiptLineAmount: vi.fn(),
 }))

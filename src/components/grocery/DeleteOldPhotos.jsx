@@ -9,11 +9,13 @@ import { formatTypedDate } from '../../lib/dateInput'
 import { countText, pathsOf, photosBefore, resultText, totalSize } from '../../lib/photoCleanup'
 import { deleteOldPhotos, readPhotosAndFiles, refusedOffline } from '../../hooks/photoCleanup'
 
-// SHOP → Receipts, "Delete old photos…" (plan 9S, K313): every photo dated
-// before a chosen day, with how many there are and how large, read from the
+// "Delete old photos…" (plan 9S, K313) in SHOP → Receipts and in MONEY →
+// Expenses, each only for its own photos (plan 9T, K321; `part`: 'shop' or
+// 'money'): every photo of that part dated before a chosen day, with how many there are and how large, read from the
 // database and Storage when the panel opens (never from the list on screen).
 // It can't be undone, so it is confirmed; expenses, prices and stock stay.
-export function DeleteOldPhotos() {
+// The total of ALL photos is shown too: both parts share one storage limit.
+export function DeleteOldPhotos({ part }) {
   const [open, setOpen] = useState(false)
   if (!open) {
     return (
@@ -22,11 +24,13 @@ export function DeleteOldPhotos() {
       </button>
     )
   }
-  return <Panel onClose={() => setOpen(false)} />
+  return <Panel part={part} onClose={() => setOpen(false)} />
 }
 
-function Panel({ onClose }) {
-  const [seen, setSeen] = useState(null) // { photos, files, loose }
+function Panel({ part, onClose }) {
+  const name = part === 'money' ? 'MONEY' : 'SHOP'
+  const other = part === 'money' ? 'SHOP' : 'MONEY'
+  const [seen, setSeen] = useState(null) // { photos, all, files, loose }
   const [date, setDate] = useState('')
   const [dateOk, setDateOk] = useState(true)
   const [busy, setBusy] = useState(false)
@@ -35,7 +39,7 @@ function Panel({ onClose }) {
 
   useEffect(() => {
     let alive = true
-    readPhotosAndFiles().then(
+    readPhotosAndFiles(part).then(
       (read) => alive && setSeen(read),
       (error) => {
         if (!alive) return
@@ -45,7 +49,7 @@ function Panel({ onClose }) {
     return () => {
       alive = false
     }
-  }, [round])
+  }, [part, round])
 
   const old = seen && dateOk ? photosBefore(seen.photos, date) : []
   const day = formatTypedDate(date)
@@ -66,10 +70,10 @@ function Panel({ onClose }) {
   }
   const deletePhotos = () =>
     run(old, {
-      title: `Delete ${old.length} old photo${old.length === 1 ? '' : 's'}?`,
+      title: `Delete ${old.length} old ${name} photo${old.length === 1 ? '' : 's'}?`,
       message: [
-        `${oldText}: every receipt photo dated before ${day}. This can't be undone.`,
-        'The expenses, prices and stock stay as they are.',
+        `${oldText}: every receipt photo of a ${name} purchase${part === 'money' ? '' : ', or without a purchase,'} dated before ${day}. This can't be undone.`,
+        `The photos of ${other} purchases, and all expenses, prices and stock stay as they are.`,
         ...(seen.loose.length ? [`${looseText} of photos deleted earlier ${seen.loose.length === 1 ? 'goes' : 'go'} too.`] : []),
       ],
       confirmLabel: 'Delete photos',
@@ -77,19 +81,20 @@ function Panel({ onClose }) {
   const deleteLoose = () =>
     run([], {
       title: 'Remove leftover files?',
-      message: `${looseText} of photos deleted earlier. No photo in Receipts uses ${seen.loose.length === 1 ? 'it' : 'them'}. This can't be undone.`,
+      message: `${looseText} of photos deleted earlier. No receipt photo uses ${seen.loose.length === 1 ? 'it' : 'them'}. This can't be undone.`,
       confirmLabel: 'Remove files',
     })
 
   return (
-    <Card className="rounded-3xl space-y-2" role="group" aria-label="Delete old photos">
+    <Card className="w-full rounded-3xl space-y-2" role="group" aria-label="Delete old photos">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-bold text-[var(--color-primary)] uppercase">Delete old photos</p>
+        <p className="text-xs font-bold text-[var(--color-primary)] uppercase">Delete old {name} photos</p>
         <button type="button" onClick={onClose} disabled={busy} aria-label="Close" className="w-9 h-9 flex items-center justify-center text-[var(--color-icon-muted)] hover:text-[var(--color-text)] disabled:opacity-40">
           <X size={16} />
         </button>
       </div>
-      <p className="text-xs text-[var(--color-text-soft)]">{seen ? `All photos now: ${countText(seen.photos.length, totalSize(pathsOf(seen.photos), seen.files))}` : 'Counting the photos…'}</p>
+      <p className="text-xs text-[var(--color-text-soft)]">{seen ? `${name} photos now: ${countText(seen.photos.length, totalSize(pathsOf(seen.photos), seen.files))}` : 'Counting the photos…'}</p>
+      {seen && <p className="text-[11px] text-[var(--color-text-muted)]">{`SHOP and MONEY together: ${countText(seen.all.length, totalSize(pathsOf(seen.all), seen.files))} (one shared storage limit)`}</p>}
       {seen && !seen.files && <p className="text-[11px] text-[var(--color-text-muted)]">The sizes can't be read now.</p>}
       <div>
         <Label>Delete photos dated before</Label>
@@ -97,7 +102,7 @@ function Panel({ onClose }) {
       </div>
       {seen && date && dateOk && (
         <>
-          <p className="text-xs text-[var(--color-text)]">{old.length ? `Before ${day}: ${oldText}` : `No photos before ${day}.`}</p>
+          <p className="text-xs text-[var(--color-text)]">{old.length ? `Before ${day}: ${oldText}` : `No ${name} photos before ${day}.`}</p>
           {old.length > 0 && (
             <Button type="button" variant="ghost" onClick={deletePhotos} disabled={busy} className="w-full text-rose-300">
               <Trash2 size={14} /> {busy ? 'Deleting…' : `Delete ${old.length} photo${old.length === 1 ? '' : 's'}`}

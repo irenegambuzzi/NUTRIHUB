@@ -354,9 +354,10 @@ const paidOf = (line) => {
 // `lineParts`: for a purchase paid by Shared with parts (plan 9K), each
 // line's parts (lib/sharedParts.js spreadParts, in the order of `lines`;
 // null for a line without an expense). Without it nothing changes.
-// `photoIds`: the receipt photos of the purchase. The HOME category is only
-// sent for a line that goes into HOME (plan 9S K274).
-export function moneyPurchasePayload({ id, date, at, shopId = null, paidBy, lines, budgetFor, entryOf = () => null, priced = null, lineParts = null, photoIds = [] }) {
+// Receipt photos are never sent: their rows are made after it is saved (plan 9T,
+// K320). The HOME category is only sent for a line that goes into HOME (plan 9S
+// K274).
+export function moneyPurchasePayload({ id, date, at, shopId = null, paidBy, lines, budgetFor, entryOf = () => null, priced = null, lineParts = null }) {
   return {
     ...(priced ? couponFields(priced) : {}),
     id,
@@ -365,7 +366,7 @@ export function moneyPurchasePayload({ id, date, at, shopId = null, paidBy, line
     source: 'money',
     shop_id: shopId || null,
     paid_by: paidBy,
-    photo_ids: photoIds,
+    photo_ids: [],
     items: lines.map((line, index) => {
       const { row } = line
       const total = Number.isFinite(line.total) ? line.total : 0

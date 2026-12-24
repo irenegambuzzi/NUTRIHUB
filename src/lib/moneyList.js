@@ -5,7 +5,7 @@
 
 import { parseLocalDate } from './week'
 import { bucketKeyForDate } from './expensePeriods'
-import { newestFirst, newestGroupFirst } from './recency'
+import { enteredAt, newestFirst, newestGroupFirst } from './recency'
 import { compareCategories, sortCategories } from './categoryOrder'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -229,6 +229,17 @@ export function groupPurchases(entries, { mainOf, tripsOn = true, orderGroupOf =
     g.total = round2(g.total + amountOf(e))
   }
   return [...map.values()].sort(newestGroupFirst(dateOf, (g) => g.items))
+}
+
+// The expenses of one purchase in the order of the receipt (plan 9T, K325):
+// by the position of their purchase line (`lineOf(expense)` → the line or
+// nothing), then the ones without a line (merged into it) in the order they
+// were entered. They were all entered at the same moment, so without this
+// they'd follow their random ids. Lines not read yet: always the same order.
+export function receiptOrder(items, lineOf) {
+  const at = new Map(items.map((e) => [e, lineOf(e)?.position ?? Infinity]))
+  const later = (x, y) => (x === y ? 0 : x < y ? -1 : 1)
+  return [...items].sort((a, b) => later(at.get(a), at.get(b)) || later(enteredAt(a) ?? Infinity, enteredAt(b) ?? Infinity) || later(String(a.id), String(b.id)))
 }
 
 // An opened purchase: its expenses by main category, each with a subtotal,

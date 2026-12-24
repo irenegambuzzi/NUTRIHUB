@@ -1,5 +1,6 @@
-// "Delete old photos…" in SHOP → Receipts (plan 9S, K313): which photos go,
-// how large they are, and which files in Storage have no photo any more.
+// "Delete old photos…" in SHOP → Receipts and in MONEY (plan 9S, K313; 9T,
+// K321): which photos go, how large they are, and which files in Storage have
+// no photo any more.
 // `files` is what Storage lists (lib/receipts.js listFiles): path → { size,
 // createdAt }. A photo's folder is the day it was uploaded, which may differ
 // from its `receipt_date`, so photos and files are matched by path only.
@@ -10,6 +11,20 @@ export function sizeText(bytes) {
   if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`
   if (bytes >= 1e6) return `${(bytes / 1e6).toFixed(1)} MB`
   return `${bytes === 0 ? 0 : Math.max(1, Math.round(bytes / 1000))} KB`
+}
+
+// The photos of one part: 'money' = on a purchase made in MONEY (typed there,
+// or merged), 'shop' = on one confirmed in SHOP, or on none. `trips`: every
+// purchase ({ id, source }). A photo whose purchase isn't among them is in
+// neither: it is never deleted by mistake.
+export function photosOfPart(photos, trips, part) {
+  const sources = new Map(trips.map((t) => [t.id, t.source ?? 'shop']))
+  const partOf = (photo) => {
+    if (!photo.trip_id) return 'shop'
+    const source = sources.get(photo.trip_id)
+    return source && (source === 'shop' ? 'shop' : 'money')
+  }
+  return photos.filter((photo) => partOf(photo) === part)
 }
 
 // The photos dated BEFORE `date` (that day itself stays).

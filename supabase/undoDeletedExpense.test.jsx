@@ -166,13 +166,13 @@ describe('Undo of "Delete expense only": back in its purchase', () => {
     expect(await money()).toEqual({ count: 0, total: 0 })
   })
 
-  it('"Incomplete" in Receipts comes with the delete and goes with Undo', async () => {
-    await moneyPurchase(['Test bread', 2], ['Test soap', 3])
+  it('"Incomplete" in Receipts comes with the delete and goes with Undo (a SHOP purchase: 9T, K319)', async () => {
+    await shopPurchase()
     render(<ReceiptsView />)
     await reload()
-    await screen.findByText('Test bread')
+    await screen.findByText('Test tea')
     expect(screen.queryByText(/^Incomplete/)).toBeNull()
-    await remove('Test bread')
+    await remove('Test tea')
     expect(screen.getByText(/^Incomplete/)).toBeTruthy()
     await undo()
     expect(screen.queryByText(/^Incomplete/)).toBeNull()

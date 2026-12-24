@@ -5,6 +5,7 @@ import { cn } from '../../lib/cn'
 import { PAID_BY_OPTIONS } from '../../data/constants'
 import { ShopTag } from '../ui/ShopIcon'
 import { parseLocalDate } from '../../lib/week'
+import { receiptOrder } from '../../lib/moneyList'
 import { purchaseCouponNote } from '../../lib/discounts'
 import { PartAmount, SharedPartsNote } from './SharedParts'
 import { PhotoCount, PhotoCountButton } from './PurchasePhotos'
@@ -111,7 +112,8 @@ export function IncomeRow({ entry, names, onEdit, onDelete }) {
 // an order group (plan 9I) use the same line, with no trip: `icon`, `note`
 // ("(order discount −€3.23)") and `extra` (its own button). `photoCount`,
 // `photoPanel`: its receipt photos (plan 9S, K312), as on PurchaseGroup.
-export function TripRow({ part, trip, shop, renderEntry, changePanel = null, photoCount = 0, photoPanel = null, fullTotal = null, icon: Icon = ShoppingCart, note = null, extra = null }) {
+// `lineOf(expense)` → its purchase line: the order of the receipt (plan 9T, K325).
+export function TripRow({ part, trip, shop, renderEntry, lineOf = () => null, changePanel = null, photoCount = 0, photoPanel = null, fullTotal = null, icon: Icon = ShoppingCart, note = null, extra = null }) {
   const [open, setOpen] = useState(false)
   const [changing, setChanging] = useState(false)
   const date = trip?.trip_date ?? part.items[0].expense_date
@@ -143,7 +145,7 @@ export function TripRow({ part, trip, shop, renderEntry, changePanel = null, pho
       </button>
       {open && (
         <div className="pl-2 mb-1.5 border-l-2 border-[var(--color-border)]">
-          {part.items.map((e) => renderEntry(e))}
+          {(trip ? receiptOrder(part.items, lineOf) : part.items).map((e) => renderEntry(e))}
           {photoPanel}
           <div className="flex flex-wrap gap-x-4">
             {extra}

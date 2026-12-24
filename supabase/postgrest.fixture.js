@@ -20,7 +20,7 @@ export function postgrest({ db, before = async () => undefined, after = async ()
     const b = {
       select: (cols = '*') => set(st.op === 'select' ? { cols } : { returning: true }),
       insert: (r) => set({ op: 'insert', rows: [r].flat() }),
-      upsert: (r, { onConflict = 'id' } = {}) => set({ op: 'upsert', rows: [r].flat(), conflict: onConflict }),
+      upsert: (r, { onConflict = 'id', ignoreDuplicates = false } = {}) => set({ op: 'upsert', rows: [r].flat(), conflict: onConflict, ignore: ignoreDuplicates }),
       update: (patch) => set({ op: 'update', patch }),
       delete: () => set({ op: 'delete' }),
       eq: (c, v) => add(c, '=', v),
@@ -71,7 +71,7 @@ export function postgrest({ db, before = async () => undefined, after = async ()
         } else {
           for (const row of st.rows) {
             const keys = Object.keys(row)
-            const conflict = st.op === 'upsert' ? ` on conflict (${st.conflict}) do update set ${keys.map((k) => `${k} = excluded.${k}`).join(', ')}` : ''
+            const conflict = st.op === 'upsert' ? ` on conflict (${st.conflict}) do ${st.ignore ? 'nothing' : `update set ${keys.map((k) => `${k} = excluded.${k}`).join(', ')}`}` : ''
             out.push(...(await query((p) => `insert into ${table} (${keys.join(', ')}) values (${keys.map((k) => p(row[k])).join(', ')})${conflict} returning *`)))
           }
         }

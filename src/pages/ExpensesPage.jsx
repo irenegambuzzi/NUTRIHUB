@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ExpenseForm } from '../components/expenses/ExpenseForm'
-import { cardCount, photosStayText } from '../lib/trips'
+import { cardCount, isShopPurchase, photosGoText } from '../lib/trips'
 import { useItemNamesReady } from '../hooks/useItemNamesReady'
 import { PurchaseForm } from '../components/expenses/PurchaseForm'
 import { SelectExpenses } from '../components/expenses/MergeDialog'
@@ -13,13 +13,14 @@ import { OrderGroupChangePanel, PurchaseChangePanel } from '../components/expens
 import { useFlow } from '../hooks/useFlow'
 import { ExpenseGroup, PurchaseGroup } from '../components/expenses/ExpenseGroup'
 import { PurchasePhotos } from '../components/expenses/PurchasePhotos'
+import { DeleteOldPhotos } from '../components/grocery/DeleteOldPhotos'
 import { CategoryTotals } from '../components/expenses/CategoryTotals'
 import { IncomeSection } from '../components/expenses/IncomeSection'
 import { MoneySummary } from '../components/expenses/MoneySummary'
 import { OrdersSection } from '../components/expenses/OrdersSection'
 import { OrderGroupSheet } from '../components/expenses/OrderGroupSheet'
 import { PeriodPicker } from '../components/expenses/PeriodPicker'
-import { useExpenses } from '../hooks/useExpenses'
+import { saveExpenseWithPhotos, useExpenses } from '../hooks/useExpenses'
 import { useExpensePartsReady } from '../hooks/useExpenseParts'
 import { useIncome } from '../hooks/useIncome'
 import { useReceiptPhotos } from '../hooks/useReceiptPhotos'
@@ -118,8 +119,8 @@ export function ExpensesPage() {
     const all = tripExpenses(trip.id)
     return <PurchaseChangePanel trip={trip} expenses={all} shopId={tripShopId(all, trip)} flowReady={flow.ready} onClose={close} />
   }
-  // The receipt photos of the purchases (plan 9S, K312), as SHOP → Receipts
-  // has them. A new one gets the purchase's day and id, so the purchase
+  // The receipt photos of the purchases (plan 9S, K312); those of a SHOP
+  // purchase are also in SHOP → Receipts (plan 9T, K322). A new one gets the purchase's day and id, so the purchase
   // itself must be loaded for that.
   const { photos, addPhoto, replacePhoto, deletePhoto } = useReceiptPhotos()
   const photosByTrip = useMemo(() => {
@@ -143,11 +144,16 @@ export function ExpensesPage() {
   // offered first — Reopen (SHOP), Undo the whole purchase (MONEY), or
   // for a merged expense taking it out of the purchase (Split), which
   // never deletes it. (A personal view's copy of a Shared expense stands
-  // for the expense itself.)
+  // for the expense itself.) The last expense of a purchase made in MONEY
+  // takes its receipt photos with it (plan 9T, K320), which is said first.
   const removeExpense = async (row) => {
     const expense = realExpense(row)
     if (!expense.trip_id) return deleteExpense(expense.id)
-    const source = expense.merged_at ? 'merged' : tripById.get(expense.trip_id)?.source ?? 'shop'
+    const trip = tripById.get(expense.trip_id)
+    const last = tripExpenses(expense.trip_id).length <= 1 && tripLines.filter((l) => l.trip_id === expense.trip_id && l.expense_id && l.expense_id !== expense.id).length === 0
+    const photosGo = trip && !isShopPurchase(trip) ? photosGoText(photosOf(trip.id)) : ''
+    const goWithLast = last ? photosGo : ''
+    const source = expense.merged_at ? 'merged' : trip?.source ?? 'shop'
     const name = `"${expense.description || 'This expense'}"`
     const ask = {
       shop: {
@@ -155,14 +161,20 @@ export function ExpensesPage() {
         first: { value: 'reopen', label: 'Reopen purchase', hint: 'Undoes its stock, history and expenses; the items go back to the cart.' },
       },
       money: {
-        message: `${name} is part of a purchase entered in MONEY. Deleting only the expense leaves the rest of the purchase (and its HOME stock) as it is.${photosStayText(photosOf(expense.trip_id))}`,
-        first: { value: 'undo', label: 'Undo the whole purchase', hint: 'Deletes all its expenses and takes back the stock it added to HOME.' },
+        message: `${name} is part of a purchase entered in MONEY. Deleting only the expense leaves the rest of the purchase (and its HOME stock) as it is.`,
+        first: { value: 'undo', label: 'Undo the whole purchase', hint: `Deletes all its expenses and takes back the stock it added to HOME.${photosGo}` },
       },
       merged: {
         message: `${name} was merged into a purchase. Taking it out keeps it as a single expense, with the store it had before.`,
-        first: { value: 'split', label: 'Take it out of the purchase (Split)', hint: 'Nothing is deleted.' },
+        first: { value: 'split', label: 'Take it out of the purchase (Split)', hint: trip?.source === 'merged' && goWithLast ? `The expense isn't deleted.${goWithLast}` : 'Nothing is deleted.' },
       },
     }[source]
+    const onlyHint =
+      source === 'shop'
+        ? 'The purchase stays, marked incomplete in Receipts.'
+        : last && trip && !isShopPurchase(trip)
+          ? `It is the last expense of this purchase.${goWithLast}`
+          : 'The expense is deleted; the rest of the purchase stays.'
     const answer = await askDialog({
       title: 'Part of a purchase',
       message: ask.message,
@@ -171,7 +183,7 @@ export function ExpensesPage() {
           name: 'how',
           type: 'choice',
           value: ask.first.value,
-          options: [ask.first, { value: 'expense', label: 'Delete expense only', hint: source === 'merged' ? 'The expense is deleted; the rest of the purchase stays.' : 'The purchase stays, marked incomplete in Receipts.' }],
+          options: [ask.first, { value: 'expense', label: 'Delete expense only', hint: onlyHint }],
         },
       ],
       confirmLabel: 'Continue',
@@ -500,11 +512,14 @@ export function ExpensesPage() {
 
         <PersonSelector value={paidByFilter} onChange={setPaidByFilter} label="Paid by" options={expensePersonOptions} />
 
-        {flow.ready && (
-          <button type="button" onClick={() => setBulkStore(true)} className="min-h-9 inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--color-accent)]">
-            <Store size={12} /> Set the store of several expenses…
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          {flow.ready && (
+            <button type="button" onClick={() => setBulkStore(true)} className="min-h-9 inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--color-accent)]">
+              <Store size={12} /> Set the store of several expenses…
+            </button>
+          )}
+          <DeleteOldPhotos part="money" />
+        </div>
 
         {addingExpense && (
           <PurchaseForm
@@ -581,6 +596,7 @@ export function ExpensesPage() {
                               shop={shopOf(tripShopId(part.items, tripById.get(part.tripId)))}
                               fullTotal={purchasePart(part.items, tripExpenses(part.tripId)).fullTotal}
                               renderEntry={renderExpense}
+                              lineOf={(e) => lineByExpense.get(e.id) ?? null}
                               changePanel={purchasePanel(tripOf(part.tripId, part.items))}
                               {...photoProps(part.tripId)}
                             />
@@ -619,9 +635,10 @@ export function ExpensesPage() {
                 deleteCategory={deleteCategory}
                 styleFor={styleFor}
                 onCancel={() => setEditingExpense(null)}
-                onClose={() => setEditingExpense(null)}
-                onSubmit={(values) => updateExpense(editingExpense.id, values)}
+                onClose={() => setEditingExpense((now) => (now === editingExpense ? null : now))}
+                onSubmit={(values, { tripId, photos: chosen }) => (chosen.length ? saveExpenseWithPhotos(editingExpense.id, values, { tripId, photos: chosen }) : updateExpense(editingExpense.id, values))}
                 partsReady={partsReady}
+                receipt={!editingExpense.trip_id && !orderExpenseIds.has(editingExpense.id)}
               />
             </div>
           </div>

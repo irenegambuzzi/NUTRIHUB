@@ -53,6 +53,8 @@ Contents
      built; no SQL): receipt photos in MONEY, "Delete old photos…", "Add to
      HOME" off for a new name, "Edit expense" corrects its purchase, "bought"
      with durables, the search over all names of a card
+   - 9T. MONEY photos apart from SHOP (K319–K325, decided 24/12, as built;
+     no SQL)
 10. Risks and decisions
 
 ---
@@ -7683,7 +7685,7 @@ database and shows live on every device. It is no longer lost when the screen
 closes, the app loads again, or another device opens it. "Reopen purchase" and
 "Undo" of a SHOP purchase give back everything typed for it. No new table, SQL
 or package: the existing `household_settings` (`key`, `value`, `updated_at`)
-is used, only its keys starting `confirm_draft:`. Next decision number: K319
+is used, only its keys starting `confirm_draft:`. Next decision number: K326
 (after 9R).
 
 **What is kept, one row per field** (`src/lib/confirmDraft.js`):
@@ -7786,7 +7788,7 @@ category and the 1× label are put right on the card, different things with a
 similar name can be lines of their own, and the order is that of the receipt.
 
 **Cancelled 23/12:** reading receipt photos with AI (round 8) and the Telegram
-bot (K176). Neither is built. Next decision number: **K319** (K311–K313 were
+bot (K176). Neither is built. Next decision number: **K326** (K311–K313 were
 built in 9S; K315 is the order of work).
 
 **Decisions**
@@ -7891,7 +7893,7 @@ browser with made-up data at 390 and 1280 px; not on an iPhone.
 **Goal.** The same "bought" total on every SHOP screen, receipt photos in
 MONEY, old photos deleted at once, "Add to HOME" that is not on by itself for
 a new name, "Edit expense" that corrects its purchase too, and a search that
-reads all names of a card together. Next decision number: **K319**.
+reads all names of a card together. Next decision number: **K326**.
 
 **Decisions**
 
@@ -7907,10 +7909,11 @@ reads all names of a card together. Next decision number: **K319**.
   durables €Y = €Z", the same Z as "In the cart" in Shop mode. Only text: the
   list total, the budget, "Buy first" and the payers count as before.
 - **K312** Receipt photos in MONEY: in "Add an expense", and on every purchase
-  (SHOP, MONEY, merged). Not on an old single expense nor on an order group:
-  theirs are added in SHOP → Receipts on that day, as before.
+  (SHOP, MONEY, merged). Not on an order group. (An old single expense: since
+  9T, K323.)
 - **K313** SHOP → Receipts, "Delete old photos…": every photo dated before a
-  chosen day, with number and size, after a confirmation. No Undo.
+  chosen day, with number and size, after a confirmation. No Undo. (Since 9T,
+  K321: SHOP's photos there, MONEY's in MONEY.)
 - **Search** (replaces "every word in one text" of K201): in "Confirm purchase"
   the title, the small grey name and the names typed are read together; every
   word must be in one of them, not all in the same. One word never runs across
@@ -7920,19 +7923,19 @@ reads all names of a card together. Next decision number: **K319**.
 
 - *Bought* (`useGroceryList` `durablesBought`, `BudgetCard`).
 - *Photos in the form* (`src/hooks/useFormPhotos.js`, `PurchaseForm`): uploaded
-  when chosen, sent as `photo_ids`; `confirm_shopping_trip` links them and
-  gives them the purchase's day. One row that is only an expense is a purchase
+  when chosen. (Since 9T, K320, only the files: the rows are made after Save,
+  and Cancel or × removes the files, without Undo.) One row that is only an expense is a purchase
   of one line while it has a photo (`savesAsPlainExpense`), and needs a name.
-  Cancel or × deletes the form's photos with one Undo. A photo, or an upload
+  A photo, or an upload
   still running, counts as not saved yet (`data-unsaved`).
 - *Never double*: when Save fails, that try may still have been saved. The next
   Save of the form (`afterFailure`) first removes what the other kind may have
-  left (a plain expense, or a one-line purchase) and links photos added since.
+  left (a plain expense, or a one-line purchase).
 - *Photos of a purchase* (`components/expenses/PurchasePhotos.jsx`): in the
   opened row, plain and in "Sort by"; closed, a small camera with the number. A
   purchase that "Sort by" shows as one expense opens them with that camera.
   The viewer has Replace and Delete there, no "Change day" or "Check prices".
-  Undo purchase and Split say that the photos stay in Receipts, on which day.
+  What Undo purchase and Split do with the photos: 9T, K320.
 - *Delete old photos* (`src/lib/photoCleanup.js`, `src/hooks/photoCleanup.js`,
   `components/grocery/DeleteOldPhotos.jsx`): sizes come from the Storage list
   (per folder), matched by path; one that is unknown → only the number. Rows
@@ -7968,8 +7971,8 @@ reads all names of a card together. Next decision number: **K319**.
 - An old purchase line without a normal price keeps none; its SHOP card gets
   the corrected price, because Reopen takes it from there.
 - "Check prices" gives the SHOP card the normal price, not the one paid.
-- A form left without Cancel (app closed) leaves its photos in Receipts, on
-  the day of the form.
+- A form left without Cancel (app closed) leaves at most files without a photo
+  (since 9T, K320), which "Delete old photos…" removes.
 - Files left by an interruption in the last 24 hours wait for a later run.
 - Undo pressed on another device within its 20 seconds, while this device
   removes leftover files, can bring back a photo without its file.
@@ -7980,7 +7983,8 @@ reads all names of a card together. Next decision number: **K319**.
   it again, "Edit expense" corrects its line, and "Incomplete" goes in
   Receipts. When the purchase is gone by then (Reopen, Undo purchase, Split,
   Delete record, also on another device), the expense stays deleted, also not as a
-  single one, because it could be counted twice: a message says so, without
+  single one, because it could be counted twice (one that was merged into it
+  does come back as a single one since 9T, K324): a message says so, without
   Retry; the other expenses of the same Undo come back. An expense brought
   back by Undo before this fix keeps its missing link.
 - The headings of MONEY (Income, Transfers, Orders, Expenses) let their buttons
@@ -7998,6 +8002,98 @@ browser with made-up data at 390 px; not on an iPhone.
 The Undo and heading fixes: new `supabase/undoDeletedExpense.test.jsx` (the
 real pages over the real SQL in PGlite), 155 files, 2942 → 156 files, 2958
 tests; the headings measured in a browser at 320, 375, 390, 768 and 1280 px.
+
+---
+
+### 9T. MONEY photos apart from SHOP (K319–K325, decided 24/12, as built; code and tests only, no SQL)
+
+**Goal.** Receipt photos of MONEY live and go with their purchase in MONEY,
+and SHOP → Receipts is about SHOP only. The items of a purchase are listed as
+on the receipt. Next decision number: **K326**.
+
+**Words.** A SHOP purchase has `shopping_trips.source` 'shop'; a MONEY purchase
+'money' or 'merged'. A SHOP photo is on a SHOP purchase or on none; a MONEY
+photo is on a MONEY purchase. **Main rule: MONEY never makes or leaves a
+`receipt_photos` row without a purchase, not even for a moment.**
+
+**Decisions**
+
+- **K319** SHOP → Receipts shows only SHOP purchases (with the expenses merged
+  into them) and the photos without a purchase, on their day. MONEY purchases
+  and single Groceries expenses are only in MONEY.
+- **K320** The photos of a MONEY purchase go with it: "Undo purchase" (every
+  way), a Split that makes it disappear, "Delete expense only" on its last
+  expense. The question says how many. Split and Delete have an Undo that
+  brings them back. "Add an expense" makes no row before the purchase is saved.
+- **K321** "Delete old photos…" is in SHOP → Receipts and in MONEY → Expenses,
+  each for its own photos only. Both show the total of all photos too: the
+  storage limit is shared.
+- **K322** The photos of a SHOP purchase stay visible and can be managed on its
+  row in MONEY.
+- **K323** "Edit expense" has "Receipt (optional)" for a single expense without
+  an order. Saved with a photo it becomes a MONEY purchase of one line; the
+  expense stays the same row with the same values.
+- **K324** Undo of "Delete expense only" for a merged expense whose purchase is
+  gone: back as a single expense, as after Split. One that wasn't merged stays
+  deleted, as decided after 9S.
+- **K325** An opened purchase in MONEY lists its items by
+  `shopping_trip_items.position` inside each category, then the merged ones by
+  when they were entered. Only the display; old purchases too.
+
+**As built**
+
+- *A purchase and its photos* (`src/hooks/purchasePhotos.js`). The database
+  empties `trip_id` when a purchase is deleted, and the app can't delete both in
+  one request. So `removePurchase` deletes the photo rows first, then the
+  purchase, then the files. Rows are only ever put on a purchase by an insert
+  with its `trip_id`: the database refuses it (23503) when the purchase is gone.
+- *Interrupted* (`src/lib/owedPhotos.js`): what is between two states is written
+  down on the device (`nutrihub-owed-photos`) before it starts, and finished by
+  itself (after 5, 15 and 60 seconds, when the connection is back, at the next
+  start): the photos go back on the purchase if it is there, else they go. One
+  thing at a time per purchase (`inTurn`).
+- *Form* (`useFormPhotos`, `components/expenses/FormPhotos.jsx`): files when
+  chosen, rows after Save. If only the photos fail: "Purchase saved, but its …",
+  with Retry; the purchase stays. Leaving the form removes the files, unless the
+  Save that seemed to fail was saved after all: then the photos go on it.
+- *Last expense* (`deleteExpenses`): the expense goes first, then the photos if
+  no expense is left. The empty purchase record stays, for Undo.
+- *Split* (`useMerge.js`): Undo of a purchase that had one expense left brings
+  its own record back first, because merging needs two for a new one.
+- *Single expense with a photo* (`saveExpenseWithPhotos`): purchase, line and
+  photos first, the expense's `trip_id` last, in one update with only the values
+  changed in the form. Until then nothing shows; a failure takes it all away. The
+  line has no quantity, because none was typed. HOME and SHOP aren't touched.
+- *Order* (`lib/moneyList.js` `receiptOrder`): in the list and in "Sort by". An
+  order group keeps its order. `tripStore`, `tripItemStore` and
+  `tripExpenseStore` are read in pages now (they stopped at 1000 rows).
+- *Files kept*: a file goes only after Undo is no longer offered, and only when
+  no row uses it.
+- Removed: `useCategoryExpenses`, `expensesInCategory`, `groupByDate`,
+  `photosStayText`, `photo_ids` from MONEY (always empty; SHOP uses it).
+
+**Edge cases**
+
+- A MONEY purchase whose last expense was deleted leaves an empty record in the
+  database, shown nowhere.
+- A photo added on another device in the instant between deleting the rows and
+  undoing the purchase would be left without a purchase, on its day in Receipts.
+- A device that still runs the version before 9T follows the old rules until
+  the app is reloaded.
+- Photos that MONEY left without a purchase before 9T stay in Receipts, on
+  their day: nothing tells them apart from SHOP's.
+
+**Tests.** New: `supabase/purchasePhotos.test.js` (every request of Undo, Split,
+Delete, their Undo, Save and "Edit expense" lost once, or only its answer,
+alone or with all after it; a trigger catches any photo row without a purchase),
+`supabase/separateReceipts.test.jsx` (the real pages), more in `moneyList` and
+`trips`. Tests that said the old rules now say the new ones: `moneyPhotos`
+(Cancel, failed Save, Undo purchase, texts of "Delete old photos…"),
+`undoDeletedExpense` ("Incomplete" with a SHOP purchase), `receiptsCoupon` (a SHOP
+purchase), `moneyPurchase` (no photo ids), `trips` (`photosGoText`). 156 files,
+2958 → 158 files, 2992 tests. Lint without warnings (the old one in
+`supabase/migrations.test.js` too), build ok. Looked at in a browser with made-up data at 320, 375
+and 390 px: the page can't be moved sideways; not on an iPhone.
 
 ---
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyFilters, categoryChipOrder, categoryTree, checkDates, formatDatesChip, groupByBucket, groupByCategory, groupPurchases, listArrangement, purchasePart, purchaseSections, splitCategory } from './moneyList'
+import { applyFilters, categoryChipOrder, categoryTree, checkDates, formatDatesChip, groupByBucket, groupByCategory, groupPurchases, listArrangement, purchasePart, purchaseSections, receiptOrder, splitCategory } from './moneyList'
 
 const food = { id: 'food', name: 'Groceries' }
 const fun = { id: 'fun', name: 'Going out' }
@@ -235,5 +235,21 @@ describe('splitCategory (the two MONEY category selects)', () => {
 
   it('none, or an id no longer on offer, gives nothing', () => {
     for (const id of [null, '', 'deleted', 'orphan']) expect(splitCategory(id, mainCategories, subsOf)).toEqual({ mainId: '', subId: '' })
+  })
+})
+
+describe('receiptOrder (plan 9T, K325)', () => {
+  const at = (id, minute) => ({ id, created_at: `2026-10-05T10:0${minute}:00Z` })
+  const ids = (list) => list.map((e) => e.id)
+  it('by the position of the line, then what has no line by when it was entered', () => {
+    const lines = new Map([['c', { position: 1 }], ['a', { position: 2 }], ['b', { position: 10 }]])
+    const items = [at('m2', 5), at('b', 1), at('a', 1), at('m1', 3), at('c', 1)]
+    expect(ids(receiptOrder(items, (e) => lines.get(e.id)))).toEqual(['c', 'a', 'b', 'm1', 'm2'])
+    expect(ids(items)).toEqual(['m2', 'b', 'a', 'm1', 'c'])
+  })
+  it('the lines not loaded: no error, and the same order whatever order they come in', () => {
+    const items = [at('b', 1), { id: 'x' }, at('a', 1)]
+    expect(ids(receiptOrder(items, () => null))).toEqual(['a', 'b', 'x'])
+    expect(ids(receiptOrder([...items].reverse(), () => undefined))).toEqual(['a', 'b', 'x'])
   })
 })

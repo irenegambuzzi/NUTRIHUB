@@ -32,16 +32,13 @@ export function purchaseUndo(source) {
   return { kind: 'reopen', label: 'Reopen purchase' }
 }
 
-const dayText = (date) => String(date).slice(0, 10).split('-').reverse().join('/')
+// A purchase confirmed in SHOP: SHOP → Receipts shows only these (plan 9T,
+// K319), and only their photos stay when they are undone.
+export const isShopPurchase = (trip) => purchaseUndo(trip?.source).kind === 'reopen'
 
-// " Its receipt photo stays in SHOP, Receipts, on 16/10/2026." — for the
-// messages of Undo purchase and Split (plan 9S, K312): they never delete a
-// photo. '' without photos.
-export function photosStayText(photos = []) {
-  if (!photos.length) return ''
-  const days = new Set(photos.map((p) => p.receipt_date))
-  return ` Its receipt photo${photos.length === 1 ? ' stays' : 's stay'} in SHOP, Receipts, ${days.size === 1 ? `on ${dayText([...days][0])}` : 'on their days'}.`
-}
+// " Its 2 receipt photos are deleted too." — for the questions of Undo
+// purchase, Split and "Delete expense only" (plan 9T, K320). '' without photos.
+export const photosGoText = (photos = []) => (photos.length ? ` Its ${photos.length} receipt photo${photos.length === 1 ? ' is' : 's are'} deleted too.` : '')
 
 // How many SHOP cards the lines of a purchase are (plan 9N, K96): name lines
 // of one card are one card; a line whose card was deleted counts by the card

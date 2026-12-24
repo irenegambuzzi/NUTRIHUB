@@ -1,89 +1,88 @@
 import { useCallback } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { attempt, deleteWithUndo, followUp, inSteps, must } from '../lib/db'
+import { showToast } from '../lib/feedback'
 import { receiptPhotoStore } from '../lib/stores'
 import { photoPath, removeFiles, shrinkImage, uploadFile } from '../lib/receipts'
-import { TOAST_WITH_ACTION_MS } from '../lib/feedback'
+import { holdFiles, inTurn, moneyTripsOf, refreshPhotos } from './purchasePhotos'
 
-// How long a deleted photo's file is kept, so Undo can bring it back: a
-// little longer than the Undo toast stays.
-const KEEP_FOR_UNDO = TOAST_WITH_ACTION_MS + 2000
-
-// The files of photos deleted here a moment ago, which Undo may still bring
-// back: "Delete old photos…" (hooks/photoCleanup.js) leaves them alone.
-export const filesKeptForUndo = new Set()
-
-const refreshPhotos = () => (receiptPhotoStore.isStarted() ? receiptPhotoStore.refresh() : null)
+const goneText = (error) => (error?.code === '23503' ? 'This purchase was undone meanwhile (on another device?) — the photo was not added.' : undefined)
 
 // Uploads the file, then records it for that shopping day (and confirmed
-// purchase, if given). If recording fails, the uploaded file is removed
-// again.
+// purchase, if given). If recording fails, the row (it may have been saved
+// after all) and then the uploaded file are removed again.
 export const addReceiptPhoto = (file, date, tripId = null) =>
   attempt(
     () =>
       inSteps(async (onFail) => {
         const ready = await shrinkImage(file)
         const path = photoPath(date, ready.type, ready.name)
+        const id = crypto.randomUUID()
+        let sent = false
+        onFail(async () => {
+          if (sent) must(await supabase.from('receipt_photos').delete().eq('id', id))
+          await removeFiles([path])
+        })
         await uploadFile(path, ready)
-        onFail(() => removeFiles([path]))
-        const row = must(
-          await supabase
-            .from('receipt_photos')
-            .insert([{ receipt_date: date, trip_id: tripId, path, content_type: ready.type || null, file_name: file.name || null }])
-            .select()
-            .single()
-        )
+        const insert = async () => {
+          sent = true
+          return must(
+            await supabase
+              .from('receipt_photos')
+              .insert([{ id, receipt_date: date, trip_id: tripId, path, content_type: ready.type || null, file_name: file.name || null }])
+              .select()
+              .single()
+          )
+        }
+        const row = await (tripId ? inTurn(tripId, insert) : insert())
         if (receiptPhotoStore.isStarted()) receiptPhotoStore.upsertLocal([row])
         return row
       }),
-    { retry: false, onFail: refreshPhotos }
+    { retry: false, onFail: refreshPhotos, messageOf: goneText }
   )
 
-// The rows of deleted photos put back. A purchase undone meanwhile is gone:
-// its photo then comes back on its day alone, as "Undo purchase" leaves it.
-async function restoreRows(rows) {
+// The rows of deleted photos put back. When the purchase is gone meanwhile, a
+// photo of a SHOP purchase comes back on its day alone; one of a MONEY
+// purchase (`money`: their ids) goes with it (plan 9T, K320). → those.
+async function restoreRows(rows, money) {
+  const lost = []
   for (const row of rows) {
     const { error } = await supabase.from('receipt_photos').upsert(row)
     if (!error) continue
     if (error.code !== '23503') throw error
-    must(await supabase.from('receipt_photos').upsert({ ...row, trip_id: null }))
+    if (money.has(row.trip_id)) lost.push(row)
+    else must(await supabase.from('receipt_photos').upsert({ ...row, trip_id: null }))
   }
+  return lost
 }
 
 // One or more photos deleted at once with one Undo; the files themselves go
 // only after Undo is no longer offered. Nothing but the photos changes.
-//   unlinkedOnly  a photo that belongs to a purchase meanwhile stays
-//   onRemoved()   once they are deleted (also by the toast's Retry)
-//   onRestored()  once Undo has brought them back
-export function deleteReceiptPhotos(photos, { unlinkedOnly = false, onRemoved, onRestored } = {}) {
-  let undone = false
-  const keep = (rows) => rows.forEach((row) => filesKeptForUndo.add(row.path))
-  const letGo = (rows) => rows.forEach((row) => filesKeptForUndo.delete(row.path))
+export function deleteReceiptPhotos(photos) {
+  const files = holdFiles(photos)
   return deleteWithUndo({
-    message: (rows) => (rows.length === 0 ? null : rows.length === 1 ? 'Receipt photo deleted' : `${rows.length} receipt photos deleted`),
+    message: ({ rows }) => (rows.length === 0 ? null : rows.length === 1 ? 'Receipt photo deleted' : `${rows.length} receipt photos deleted`),
     remove: async () => {
-      keep(photos)
       try {
-        let query = supabase.from('receipt_photos').delete().in('id', photos.map((p) => p.id))
-        if (unlinkedOnly) query = query.is('trip_id', null)
-        const rows = must(await query.select())
+        const money = await moneyTripsOf(photos.map((p) => p.trip_id))
+        const rows = must(await supabase.from('receipt_photos').delete().in('id', photos.map((p) => p.id)).select())
         if (receiptPhotoStore.isStarted()) receiptPhotoStore.removeLocal(rows.map((r) => r.id))
-        setTimeout(async () => {
-          if (!undone && rows.length) await followUp(rows.length === 1 ? 'the deleted photo file' : 'the deleted photo files', () => removeFiles(rows.map((r) => r.path)))
-          letGo(photos)
-        }, KEEP_FOR_UNDO)
-        onRemoved?.()
-        return rows
+        if (rows.length) files.start()
+        else files.letGo()
+        return { rows, money }
       } catch (error) {
-        letGo(photos)
+        files.letGo()
         throw error
       }
     },
-    restore: async (rows) => {
-      undone = true
-      await restoreRows(rows)
+    restore: async ({ rows, money }) => {
+      files.stop()
+      const lost = await restoreRows(rows, money)
+      if (lost.length) {
+        showToast({ message: `The receipt photo${lost.length === 1 ? ' was' : 's were'} not brought back: the purchase was undone meanwhile.`, tone: 'error' })
+        await files.drop()
+      } else files.letGo()
       await refreshPhotos()
-      onRestored?.()
     },
     onFail: refreshPhotos,
   })
@@ -95,7 +94,9 @@ const deletePhoto = (photo) => deleteReceiptPhotos([photo])
 export function useReceiptPhotos() {
   const { rows: photos, loaded } = receiptPhotoStore.useRows()
 
-  // A new file for the same photo; the old file goes once it's replaced.
+  // A new file for the same photo; the old file goes once it's replaced. If it
+  // fails, the row gets its old file back (it may have been changed after all)
+  // before the new file is removed.
   const replacePhoto = useCallback(
     async (photo, file) => {
       const result = await attempt(
@@ -103,8 +104,13 @@ export function useReceiptPhotos() {
           inSteps(async (onFail) => {
             const ready = await shrinkImage(file)
             const path = photoPath(photo.receipt_date, ready.type, ready.name)
+            let sent = false
+            onFail(async () => {
+              if (sent) must(await supabase.from('receipt_photos').update({ path: photo.path, content_type: photo.content_type ?? null, file_name: photo.file_name ?? null }).eq('id', photo.id))
+              await removeFiles([path])
+            })
             await uploadFile(path, ready)
-            onFail(() => removeFiles([path]))
+            sent = true
             const row = must(
               await supabase
                 .from('receipt_photos')

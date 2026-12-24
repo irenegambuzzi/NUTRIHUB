@@ -15,7 +15,7 @@ import { CategoryFields } from '../inventory/CategoryFields'
 import { OneTimeToggle } from '../inventory/OneTimeToggle'
 import { UnitOptions } from '../grocery/shared'
 import { ShopPicker } from './ShopPicker'
-import { PhotoPicker, PhotoThumb, PhotoViewer } from '../grocery/ReceiptPhoto'
+import { FormPhotos } from './FormPhotos'
 import { ExpenseCategoryManager } from './ExpenseCategoryPicker'
 import { DEFAULT_UNIT } from '../../data/constants'
 import { ACCOUNT_OPTIONS, PAYER_MISSING } from '../../lib/payers'
@@ -93,9 +93,10 @@ import { checkNewItemUnits, useNewItemUnitsReady } from '../../hooks/useNewItemU
 // "Add to HOME" (plan 9S, K274) is on by itself only for a name that is
 // already in HOME; a new name starts off, with the HOME item category
 // hidden. A similar HOME item is then only a hint (`ask.optional`).
-// Receipt photos (plan 9S, K312) are uploaded when chosen and linked when
-// the purchase is saved; one row that is only an expense is a purchase of
-// one line when it has a photo.
+// Receipt photos (plan 9S, K312) are uploaded when chosen and put on the
+// purchase once it is saved, never before (plan 9T, K320: hooks/
+// useFormPhotos.js); one row that is only an expense is a purchase of one line
+// when it has a photo.
 export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCategory, renameCategory, moveCategory, deleteCategory, styleFor, onClose, partsReady = false, checkParts = checkExpenseParts, unitsReady, checkUnits = checkNewItemUnits, namesReady = false }) {
   // One id per form: pressing Save again after a dropped connection can't
   // save the purchase (or the expense) twice.
@@ -117,11 +118,10 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
   const unitsFound = useNewItemUnitsReady()
   const [unitsChecked, setUnitsChecked] = useState(null)
   const unitsKnown = unitsReady ?? unitsFound ?? unitsChecked
-  const photos = useFormPhotos()
-  const [viewing, setViewing] = useState(null) // a photo of this form, shown large
+  const photos = useFormPhotos({ tripId: id })
   // Save failed before: that try may have been saved after all.
   const failed = useRef(false)
-  // Cancelled while saving: the photos wait for how the Save ends.
+  // Closed while saving: another form may be open when the Save ends.
   const cancelled = useRef(false)
   const [managing, setManaging] = useState(null) // the row key whose budget category opened Manage
   const { ready: shopsReady } = useShops()
@@ -223,11 +223,10 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
       if (askUnits) setUnitsChecked(units)
       if (parts || units) return setBusy(false)
     }
-    const { error } = plain ? await saveExpense(lines[0]) : await savePurchase()
+    const { error } = await photos.saving(date, (list) => (plain ? saveExpense(lines[0]) : savePurchase(list)))
     setBusy(false)
     if (error) {
       failed.current = true
-      if (cancelled.current) photos.discard()
       return
     }
     for (const line of lines) rememberPicks(line)
@@ -235,10 +234,9 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
     keepWords(lines)
   }
 
-  // Cancel or X: the photos of this form go too, with Undo.
+  // Cancel or X: the photos of this form go with it.
   const cancel = () => {
     cancelled.current = true
-    if (!busy) photos.discard()
     onClose()
   }
 
@@ -275,7 +273,7 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
       afterFailure: failed.current,
     })
 
-  const savePurchase = () => {
+  const savePurchase = (list) => {
     const payload = moneyPurchasePayload({
       id,
       date,
@@ -287,9 +285,8 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
       entryOf,
       priced,
       lineParts: splitCheck?.parts ? spreadParts(lines.map((l) => l.paid), splitCheck.parts) : null,
-      photoIds: photos.photos.map((p) => p.id),
     })
-    return recordMoneyPurchase({ payload, restocked: lines.map((l) => l.target?.id).filter(Boolean), afterFailure: failed.current })
+    return recordMoneyPurchase({ payload, restocked: lines.map((l) => l.target?.id).filter(Boolean), afterFailure: failed.current, photos: list })
   }
 
   const managedRow = rows.find((r) => r.key === managing)
@@ -310,8 +307,6 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
           onClose={() => setManaging(null)}
         />
       )}
-
-      {viewing && <PhotoViewer photo={viewing} onClose={() => setViewing(null)} />}
 
       <Card className="space-y-3" data-unsaved={photos.photos.length || photos.uploading || rows.some((r) => r.name || r.priceText) ? '' : undefined}>
         <div className="flex justify-between items-center">
@@ -384,27 +379,7 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
 
         {rows.length > 1 && <PurchaseDiscountBox coupon={coupon} onChange={setCoupon} priced={priced} names={lines.map((l) => l.row.name.trim())} />}
 
-        <div className="space-y-2">
-          <p className="text-[10px] font-bold uppercase text-[var(--color-text-muted)]">Receipt (optional)</p>
-          <div className="flex items-center gap-2 flex-wrap">
-            {photos.photos.map((photo) => (
-              <div key={photo.id} className="flex items-center">
-                <PhotoThumb photo={photo} onOpen={setViewing} />
-                <button
-                  type="button"
-                  onClick={() => photos.remove(photo)}
-                  disabled={busy}
-                  aria-label="Remove this receipt photo"
-                  className="w-9 h-9 flex items-center justify-center text-[var(--color-icon-muted)] hover:text-rose-400 disabled:opacity-40"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            ))}
-            <PhotoPicker onFile={(file) => photos.add(file, date || localDateString())} disabled={busy || photos.uploading} />
-          </div>
-          {photos.uploading && <p className="text-[11px] text-[var(--color-text-muted)]">Uploading…</p>}
-        </div>
+        <FormPhotos photos={photos} date={date || localDateString()} busy={busy} />
 
         <div className="flex items-baseline justify-between border-t border-[var(--color-border)] pt-2">
           <span className="text-xs text-[var(--color-text-muted)]">

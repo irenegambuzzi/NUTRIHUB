@@ -49,16 +49,3 @@ export function sortGroceryItems(list, mode, { reasonOf, costOf }) {
     }[mode] || ((a, b) => b.created_at.localeCompare(a.created_at))
   return [...list].sort((a, b) => Number(Boolean(a.in_cart)) - Number(Boolean(b.in_cart)) || (a.in_cart ? byCartOrder(a, b) : rank(a) - rank(b) || tie(a, b)))
 }
-
-// Newest day first, with each day's total.
-export function groupByDate(expenses) {
-  const map = new Map()
-  for (const e of expenses) {
-    const list = map.get(e.expense_date) || []
-    list.push(e)
-    map.set(e.expense_date, list)
-  }
-  return [...map.entries()]
-    .sort((a, b) => b[0].localeCompare(a[0]))
-    .map(([date, list]) => ({ date, list, total: list.reduce((sum, e) => sum + Number(e.amount || 0), 0) }))
-}

@@ -7,7 +7,7 @@ import { PAID_BY_OPTIONS } from '../../data/constants'
 import { parseLocalDate } from '../../lib/week'
 import { ShopTag } from '../ui/ShopIcon'
 import { cn } from '../../lib/cn'
-import { purchaseSections } from '../../lib/moneyList'
+import { purchaseSections, receiptOrder } from '../../lib/moneyList'
 import { purchaseUndo } from '../../lib/trips'
 import { lineHistory, purchaseCouponNote } from '../../lib/discounts'
 import { purchasedQuantityLabel } from '../../lib/packSize'
@@ -141,8 +141,8 @@ const shortDate = (date) => parseLocalDate(date).toLocaleDateString('en-GB')
 // One purchase (a SHOP trip, a MONEY purchase or merged expenses — they
 // look and work the same). Collapsed: store · date · total, one dot per
 // main category in it, payers. Opened: the items by main category with a
-// subtotal each; every item with its sub-category (small dot), quantity,
-// amount, and edit / delete as for any expense; then "Change purchase ▾"
+// subtotal each, in the order of the receipt (plan 9T, K325); every item with
+// its sub-category (small dot), quantity, amount, and edit / delete as for any expense; then "Change purchase ▾"
 // (plan 9P K204) and Reopen / Undo purchase / Split by its source.
 //   group        { date, items, total } — the expenses shown (with a
 //                category filter on, only that category's part)
@@ -189,7 +189,8 @@ export function PurchaseGroup({
   const [changing, setChanging] = useState(false)
   const { items, total } = group
   const date = trip?.trip_date ?? group.date
-  const sections = purchaseSections(items, mainOf)
+  // An order group has no receipt: newest first, as it comes.
+  const sections = purchaseSections(trip ? receiptOrder(items, lineOf) : items, mainOf)
   const payers = [...new Set(items.map((e) => paidByLabel(e.paid_by)))]
   const undo = purchaseUndo(trip?.source)
   const hasMerged = items.some((e) => e.merged_at)

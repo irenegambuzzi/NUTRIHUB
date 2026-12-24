@@ -3,10 +3,11 @@ import { Camera } from 'lucide-react'
 import { PhotoPicker, PhotoThumb, PhotoViewer } from '../grocery/ReceiptPhoto'
 import { cn } from '../../lib/cn'
 
-// The receipt photos of a purchase in MONEY (plan 9S, K312), the same ones
-// SHOP → Receipts shows: open one large, add, replace, delete. Not here:
-// "Change day" (the purchase's date is in "Change purchase ▾") and "Check
-// prices" (SHOP → Receipts). Photos never change an expense, a price or
+// The receipt photos of a purchase in MONEY (plan 9S, K312): open one large,
+// add, replace, delete. Those of a SHOP purchase are the ones SHOP → Receipts
+// shows; those of a purchase made in MONEY are only here (plan 9T, K319,
+// K322). Not here: "Change day" (the purchase's date is in "Change purchase
+// ▾") and "Check prices" (SHOP → Receipts). Photos never change an expense, a price or
 // stock.
 //   photos      this purchase's photos
 //   addPhoto(file) → adds one to the purchase; null: only shown (the

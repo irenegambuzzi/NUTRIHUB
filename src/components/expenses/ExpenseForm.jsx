@@ -8,7 +8,9 @@ import { DecimalHint, DecimalInput } from '../ui/DecimalInput'
 import { SharedPartsFields } from '../ui/SharedPartsFields'
 import { moneyText, parseDecimal } from '../../lib/decimal'
 import { ExpenseCategoryManager, ExpenseCategoryPicker } from './ExpenseCategoryPicker'
+import { FormPhotos } from './FormPhotos'
 import { ShopPicker } from './ShopPicker'
+import { useFormPhotos } from '../../hooks/useFormPhotos'
 import { useShops } from '../../hooks/useShops'
 import { PAYER_MISSING, payerOptionsFor, startingPayer } from '../../lib/payers'
 import { PayerSelect } from './PayerSelect'
@@ -29,6 +31,9 @@ import { checkExpenseParts, refuseUnknownParts } from '../../hooks/useExpensePar
 // then asks first (`checkParts`, one small read): 029 there → the fields
 // show and nothing is saved yet; not there → saved as before; no answer →
 // nothing is saved (the usual offline message).
+// `receipt` (plan 9T, K323): "Receipt (optional)" for a single expense being
+// edited. onSubmit(values, { tripId, photos }): with photos it becomes a
+// purchase of one line, `tripId`.
 export function ExpenseForm({
   initial,
   submitLabel = 'Add expense',
@@ -45,6 +50,7 @@ export function ExpenseForm({
   onClose,
   partsReady = false,
   checkParts = checkExpenseParts,
+  receipt = false,
 }) {
   const initialMain = initial ? categoryTree(categories).mainOf(initial.category_id) : null
   const [mainId, setMainId] = useState(initialMain?.id ?? '')
@@ -69,6 +75,10 @@ export function ExpenseForm({
   const [dateError, setDateError] = useState('')
   // Stores are only saved once the database has them (supabase/019).
   const { ready: shopsReady } = useShops()
+  // One id per form: Save pressed again can't make two purchases.
+  const [tripId] = useState(() => crypto.randomUUID())
+  const photos = useFormPhotos({ tripId, expenseId: initial?.id })
+  const [busy, setBusy] = useState(false)
 
   // The parts must add up to the amount as typed now; the amber "Parts were
   // for …" of an amount changed elsewhere (K9) shows while they don't.
@@ -84,6 +94,7 @@ export function ExpenseForm({
 
   const handleAddExpense = async (e) => {
     e.preventDefault()
+    if (busy || photos.uploading) return
     const value = parseDecimal(amount)
     if (!(value > 0)) return setDateError(amount.trim() ? 'Enter an amount above 0, like 13,60.' : 'Enter the amount.')
     if (!dateOk) return setDateError('Fix the date first (DD/MM/YYYY).')
@@ -96,7 +107,7 @@ export function ExpenseForm({
       setChecked(found)
       if (found) return
     }
-    const { error } = await onSubmit({
+    const values = {
       categoryId: subId || mainId || null,
       amount: value,
       description,
@@ -104,7 +115,10 @@ export function ExpenseForm({
       expenseDate,
       ...(shopsReady ? { shopId: shopId || null } : {}),
       ...(ready ? { parts: splitCheck?.parts ?? null } : {}),
-    })
+    }
+    setBusy(true)
+    const { error } = await photos.saving(expenseDate, (list) => onSubmit(values, { tripId, photos: list }))
+    setBusy(false)
     // On failure the toast explains and the form keeps what was typed.
     if (error) return
     if (!initial) {
@@ -183,6 +197,8 @@ export function ExpenseForm({
             />
           )}
 
+          {(receipt || photos.photos.length > 0) && <FormPhotos photos={photos} date={expenseDate || localDateString()} busy={busy} />}
+
           {dateError && <p className="text-xs text-red-400">{dateError}</p>}
 
           <div className="flex gap-2">
@@ -191,8 +207,8 @@ export function ExpenseForm({
                 Cancel
               </Button>
             )}
-            <Button type="submit" className="flex-1">
-              {initial ? <Check size={16} /> : <Plus size={16} />} {submitLabel}
+            <Button type="submit" disabled={busy || photos.uploading} className="flex-1">
+              {initial ? <Check size={16} /> : <Plus size={16} />} {busy ? 'Saving…' : submitLabel}
             </Button>
           </div>
         </Card>
