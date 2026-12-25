@@ -48,6 +48,8 @@ export function accountMoves(rows, code) {
       if (t.to_code === code) out.startCents += cents
       continue
     }
+    // Between two accounts of the same owner (plan 9U): nothing moves for them.
+    if (t.from_code === t.to_code) continue
     if (t.to_code === code) {
       out.inCents += cents
       out.count += 1

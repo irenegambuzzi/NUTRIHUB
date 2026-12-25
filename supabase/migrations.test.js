@@ -8874,6 +8874,37 @@ describe('035: accounts — which account the money left or arrived in (plan 9U)
       expect(await rows('select 1 from transfers')).toHaveLength(1)
     })
 
+    it('the app says beforehand what the triggers save, and both count the same balances (random entries)', async () => {
+      const { accountOf, balancesOn, piecesOf, splitPayments, toCents } = await import('../src/lib/accounts.js')
+      const late = await account('Late', P2, { opening_date: '2027-02-01', opening_amount: 33.33 })
+      const accounts = await rows('select * from money_accounts')
+      let x = 42
+      const random = (n) => Math.floor(((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648) * n)
+      const pick = (list) => list[random(list.length)]
+      for (let n = 0; n < 150; n++) {
+        const day = new Date(Date.UTC(2026, 11, 20 + random(70))).toISOString().slice(0, 10)
+        const open = accounts.filter((a) => a.opening_date <= day)
+        const payer = pick([P1, P2, JOINT, 'shared'])
+        const cents = 2 + random(9000)
+        const choice = random(3)
+        const cut = 1 + random(cents - 1)
+        const split = open.length > 1 ? splitPayments([{ cents, payer }], [{ account_id: open[0].id, cents: cut }, { account_id: open[1].id, cents: cents - cut }], accounts)[0] : {}
+        const chosen = choice === 0 || !open.length ? {} : choice === 1 ? { account_id: pick(open).id } : split
+        const saved = await expense({ expense_date: day, paid_by: payer, amount: cents / 100, ...chosen })
+        const { account_id, account_parts } = accountOf({ day, payer, ...chosen }, accounts)
+        expect({ account_id: saved.account_id, account_parts: saved.account_parts }, `${day} ${payer} ${choice}`).toEqual({ account_id, account_parts })
+        expect(piecesOf(saved).every((p) => p.cents > 0)).toBe(true)
+        if (n % 3 === 0) await put('income', { amount: (1 + random(9000)) / 100, income_date: day, received_by: pick([P1, P2, JOINT]) })
+        if (n % 5 === 0 && open.length > 1) await put('transfers', { transfer_date: day, amount: 1.23, from_code: P1, to_code: P2, from_account: open[0].id, to_account: open[1].id })
+        if (n % 7 === 0 && open.length) await put('account_entries', { kind: 'correction', account_id: pick(open).id, entry_date: day, amount: -0.07, note: 'x' })
+      }
+      const all = { expenses: await rows('select * from expenses'), income: await rows('select * from income'), transfers: await rows('select * from transfers'), entries: await rows('select * from account_entries') }
+      for (const until of ['2027-01-15', '2027-02-10', null]) {
+        const counted = balancesOn(accounts, all, until)
+        for (const a of [...accounts, late]) expect(toCents(await balance(a, until)), `${a.name} ${until}`).toBe(counted.get(a.id))
+      }
+    })
+
     it('a bridge: Bank A → Wallet A 402.00, then 400.00 and 2.00 spent from it: Wallet A is back at its 7.50, which is no mistake', async () => {
       await put('transfers', { transfer_date: '2027-01-15', from_code: P1, to_code: P1, from_account: A.bankA.id, to_account: A.walletA.id, amount: 402 })
       expect(await balance(A.walletA)).toBe(409.5)
