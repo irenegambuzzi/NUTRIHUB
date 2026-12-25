@@ -41,7 +41,7 @@ export function MoneySummary({ income, expenses, incomePerson = 'all', expensesP
       {leftover && (
         <div className="col-span-3 space-y-0.5">
           <p className="text-xs font-bold text-[var(--color-text)]">
-            Leftover from {leftover.month} · <span className="font-mono text-[var(--color-money-in)]">{signed(toCents(leftover.amount))}</span>
+            Leftover from {leftover.month} · <span className={cn('font-mono', toneOf(toCents(leftover.amount)))}>{signed(toCents(leftover.amount))}</span>
           </p>
           {leftover.breakdown && (
             <p className="text-[10px] text-[var(--color-text-muted)] break-words">

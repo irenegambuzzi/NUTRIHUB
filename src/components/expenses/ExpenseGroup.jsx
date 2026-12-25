@@ -12,7 +12,7 @@ import { purchaseUndo } from '../../lib/trips'
 import { lineHistory, purchaseCouponNote } from '../../lib/discounts'
 import { purchasedQuantityLabel } from '../../lib/packSize'
 import { wholeAmount } from '../../lib/sharedParts'
-import { PartAmount, SharedPartsNote } from './SharedParts'
+import { PartAmount, PaymentsNote, SharedPartsNote } from './SharedParts'
 
 const paidByLabel = (value) => PAID_BY_OPTIONS.find((o) => o.value === value)?.label || value
 
@@ -24,7 +24,9 @@ const paidByLabel = (value) => PAID_BY_OPTIONS.find((o) => o.value === value)?.l
 // A purchase has its own row (PurchaseGroup, below).
 // In a personal view a Shared expense counts with that person's part
 // (plan 9K): the total then says "of €…" (the whole amounts).
-export function ExpenseGroup({ group, color, styleFor, subName, shopOf, noteOf = () => '', onEdit, onDelete }) {
+// `paymentsOf(expense)` → the account it was paid from when it isn't its
+// payer's main one (plan 9U), or ''.
+export function ExpenseGroup({ group, color, styleFor, subName, shopOf, noteOf = () => '', paymentsOf = () => '', onEdit, onDelete }) {
   const [open, setOpen] = useState(false)
   const { date, main, items, total } = group
   const whole = Math.round(items.reduce((sum, e) => sum + wholeAmount(e), 0) * 100) / 100
@@ -64,6 +66,7 @@ export function ExpenseGroup({ group, color, styleFor, subName, shopOf, noteOf =
               )}{' '}
               · {payers.join(', ')}
             </span>
+            {single && !open && <PaymentsNote text={paymentsOf(single)} />}
             {singleNote && <span className="text-[10px] font-bold text-emerald-300 block break-words">{singleNote}</span>}
           </div>
         </div>
@@ -105,6 +108,7 @@ export function ExpenseGroup({ group, color, styleFor, subName, shopOf, noteOf =
                         </>
                       )}
                     </span>
+                    <PaymentsNote text={paymentsOf(e)} />
                     {noteOf(e) && <span className="text-[10px] font-bold text-emerald-300 block break-words">{noteOf(e)}</span>}
                     <SharedPartsNote expense={e} />
                   </div>
@@ -163,6 +167,8 @@ const shortDate = (date) => parseLocalDate(date).toLocaleDateString('en-GB')
 // "(order discount −€3.23)"), `noteOf(expense)` (each item's line instead
 // of its purchase line's history) and `extra` (its own button); its
 // "Change purchase ▾" saves like the "Order group" sheet (K207).
+// `payments`: what the whole purchase was paid from, per account ("From
+// Vouchers €60.00 · Bank A €9.72", plan 9U), or '' for the main account.
 export function PurchaseGroup({
   group,
   trip,
@@ -184,6 +190,7 @@ export function PurchaseGroup({
   note = null,
   noteOf = null,
   extra = null,
+  payments = '',
 }) {
   const [open, setOpen] = useState(false)
   const [changing, setChanging] = useState(false)
@@ -215,6 +222,7 @@ export function PurchaseGroup({
               </span>
               {!open && <PhotoCount count={photoCount} />}
             </span>
+            <PaymentsNote text={payments} />
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">

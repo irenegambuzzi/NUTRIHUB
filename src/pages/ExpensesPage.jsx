@@ -39,11 +39,15 @@ import { PERSON_OPTIONS, usePersonFilter } from '../lib/personFilter'
 import { defaultView, localDateString, viewRange } from '../lib/expensePeriods'
 import { useFirstMoneyMonth } from '../hooks/useFirstMoneyMonth'
 import { useLeftoverRows } from '../hooks/useLeftover'
-import { jointCentsBefore, leftoverCard } from '../lib/leftover'
+import { countsInBank, jointCentsBefore, leftoverCard, leftoverScope } from '../lib/leftover'
 import { useTransfers } from '../hooks/useTransfers'
 import { transfersBetween } from '../lib/transfers'
 import { JOINT } from '../lib/payers'
 import { TransfersSection } from '../components/expenses/TransfersSection'
+import { AccountsSection } from '../components/expenses/AccountsSection'
+import { AccountForm } from '../components/expenses/AccountForms'
+import { useAccountRows, useAccounts } from '../hooks/useAccounts'
+import { paymentsText } from '../lib/accounts'
 import { currentExpensesSince } from '../lib/stores'
 import { sortNewestFirst } from '../lib/recency'
 import { categoryTotals, sumAmounts } from '../lib/moneySummary'
@@ -202,7 +206,12 @@ export function ExpensesPage() {
     return askUndoPurchase(trip, { count: all.length, ...(own.length ? { cards: cardCount(own) + all.filter((e) => e.merged_at).length } : {}), total: purchasePart(all, all).fullTotal, photos: photosOf(trip.id) })
   }
 
-  const renderExpense = (e, extra = {}) => <ExpenseRow key={e.id} expense={e} names={namesOf} shopOf={shopOf} noteOf={discountNote} onEdit={editExpense} onDelete={removeExpense} {...extra} />
+  // What a purchase or a single expense was paid from, when it isn't just
+  // its payer's main account (plan 9U). The items of a purchase don't say
+  // it one by one: its own row does, for the whole receipt.
+  const paymentsNote = (list) => paymentsText(list.map(realExpense), accounts)
+  const paidWith = (e) => (e.trip_id || orderGroupOf(e) ? '' : paymentsNote([e]))
+  const renderExpense = (e, extra = {}) => <ExpenseRow key={e.id} expense={e} names={namesOf} shopOf={shopOf} noteOf={discountNote} payments={paidWith(e)} onEdit={editExpense} onDelete={removeExpense} {...extra} />
 
   // The period on screen (plan 9O K159–K161): a pill and its range.
   const [view, setView] = useState(() => defaultView('month'))
@@ -250,6 +259,11 @@ export function ExpensesPage() {
   const periodTransfers = useMemo(() => (knownTransfers ? transfersBetween(knownTransfers, startDate, endDate) : null), [knownTransfers, startDate, endDate])
   const shownTransfers = useMemo(() => transfersBetween(transferRows, startDate, endDate), [transferRows, startDate, endDate])
 
+  // The accounts (supabase/035, plan 9U) and every row their balances are
+  // made of; with none of them the page is exactly what it was.
+  const { accounts, ready: accountsReady } = useAccounts()
+  const accountRows = useAccountRows(accounts)
+
   // The rows dated before the period's first day (plan 9O K164–K172), read
   // with only what they need, kept live, only shown, never saved: the
   // leftover, and Joint's money before the period (plan 9P K233, K234) —
@@ -288,13 +302,15 @@ export function ExpensesPage() {
   // "Joint" the same way, shown also with a transfer to or from Joint or a
   // Joint starting balance in the period (plan 9P K216a, K222), so both
   // pills can be on Joint: the Joint account's card. Also when Joint's money
-  // before the period's first day is not €0.00 (K233, every period kind);
+  // before the period's first day is not €0.00 (K233, every period kind), or
+  // Joint has an account (plan 9U);
   // while that isn't known a chosen "Joint" stays on offer.
   const sharedIncomeShown = periodIncome.some((i) => i.received_by === 'shared') || (!incomeLoaded && receivedByFilter === 'shared')
   const jointIncomeShown =
     periodIncome.some((i) => i.received_by === JOINT) ||
     (periodTransfers ?? []).some((t) => t.from_code === JOINT || t.to_code === JOINT) ||
     (jointBeforeCents !== null && jointBeforeCents !== 0) ||
+    accounts.some((a) => a.owner_code === JOINT) ||
     ((!incomeLoaded || !periodTransfers || jointBeforeCents === null) && receivedByFilter === JOINT)
   const incomePersonOptions = useMemo(
     () => PERSON_OPTIONS.filter((o) => (o.value !== 'shared' || sharedIncomeShown) && (o.value !== JOINT || jointIncomeShown)),
@@ -311,20 +327,32 @@ export function ExpensesPage() {
   // from `before` (above). Until those rows are read (or offline): no line
   // and no bar. Until the transfers are known: no line, no bar, no transfer
   // number.
-  const { line: leftoverLine, available, moves } = useMemo(
-    () =>
-      leftoverCard({
-        view,
-        incomePerson: receivedByFilter,
-        expensesPerson: paidByFilter,
-        income: incomeTotal,
-        expenses: total,
-        before,
-        transfers: periodTransfers,
-        partsReady: partsReady === true,
-      }),
-    [view, receivedByFilter, paidByFilter, incomeTotal, total, before, periodTransfers, partsReady]
-  )
+  // From the day accounts start BALANCE is what is in them (plan 9U): their
+  // rows are needed then, and until they are known nothing of it shows.
+  const { line: leftoverLine, available, moves } = useMemo(() => {
+    const scope = leftoverScope(receivedByFilter, paidByFilter)
+    const inBank = Boolean(scope) && countsInBank(accounts, scope, endDate)
+    return leftoverCard({
+      view,
+      incomePerson: receivedByFilter,
+      expensesPerson: paidByFilter,
+      income: incomeTotal,
+      expenses: total,
+      before,
+      transfers: inBank && !accountRows ? null : periodTransfers,
+      partsReady: partsReady === true,
+      bank: inBank
+        ? {
+            accounts,
+            from: startDate,
+            to: endDate,
+            today: localDateString(),
+            rows: { expenses: periodExpenses, income: periodIncome, transfers: periodTransfers ?? [], entries: accountRows?.entries ?? [] },
+            since: accountRows,
+          }
+        : null,
+    })
+  }, [view, receivedByFilter, paidByFilter, incomeTotal, total, before, periodTransfers, partsReady, accounts, accountRows, periodExpenses, periodIncome, startDate, endDate])
 
   // "Joint now €…" in Transfers (plan 9P K234): Joint's money before the
   // day after the period's last day — every Joint row up to and including
@@ -391,6 +419,7 @@ export function ExpensesPage() {
             icon={Layers}
             note={groupDiscountNote(members) || null}
             noteOf={discountNote}
+            payments={paymentsNote(orderGroupExpenses(g.orderGroupId))}
             extra={openGroupButton(g.orderGroupId)}
             changePanel={groupPanel(g.orderGroupId)}
           />
@@ -406,6 +435,7 @@ export function ExpensesPage() {
             shopOf={shopOf}
             subName={subNameOf(g.main)}
             noteOf={discountNote}
+            paymentsOf={paidWith}
             onEdit={editExpense}
             onDelete={removeExpense}
           />
@@ -420,6 +450,7 @@ export function ExpensesPage() {
           trip={trip}
           shop={shopOf(tripShopId(all.length ? all : g.items, tripById.get(g.tripId)))}
           fullTotal={purchasePart(g.items, all).fullTotal}
+          payments={paymentsNote(all.length ? all : g.items)}
           mainOf={mainOf}
           subName={(categoryId) => (categoryId && mainOf(categoryId)?.id !== categoryId ? categories.find((c) => c.id === categoryId)?.name : null)}
           styleFor={styleFor}
@@ -472,7 +503,27 @@ export function ExpensesPage() {
         deleteCategory={deleteIncomeCategory}
       />
 
-      <TransfersSection rows={shownTransfers} allRows={transferRows} ready={transfersReady} jointNow={jointNow} />
+      {accounts.length > 0 ? (
+        <AccountsSection
+          accounts={accounts}
+          rows={accountRows}
+          from={startDate}
+          to={endDate}
+          transfers={transferRows}
+          orders={orders}
+          mainCategories={mainCategories}
+          subsOf={subsOf}
+          shopName={(id) => shopOf(id)?.name ?? null}
+        />
+      ) : (
+        <TransfersSection
+          rows={shownTransfers}
+          allRows={transferRows}
+          ready={transfersReady}
+          jointNow={jointNow}
+          accountForm={accountsReady === true ? (close) => <AccountForm accounts={accounts} onClose={close} /> : null}
+        />
+      )}
 
       <OrdersSection
         person={paidByFilter}
@@ -574,7 +625,7 @@ export function ExpensesPage() {
                     ? (items) =>
                         bundleTrips(items, orderGroupOf).map((part) =>
                           part.entry ? (
-                            renderExpense(part.entry, part.entry.trip_id ? photoProps(part.entry.trip_id) : {})
+                            renderExpense(part.entry, part.entry.trip_id ? { ...photoProps(part.entry.trip_id), payments: paymentsNote(tripExpenses(part.entry.trip_id)) } : {})
                           ) : part.orderGroupId ? (
                             <TripRow
                               key={part.key}
@@ -582,6 +633,7 @@ export function ExpensesPage() {
                               trip={null}
                               shop={shopOf(groupMembers(part.orderGroupId, orders)[0]?.shop_id ?? part.items[0].shop_id)}
                               fullTotal={purchasePart(part.items, orderGroupExpenses(part.orderGroupId)).fullTotal}
+                              payments={paymentsNote(orderGroupExpenses(part.orderGroupId))}
                               renderEntry={renderExpense}
                               icon={Layers}
                               note={groupDiscountNote(groupMembers(part.orderGroupId, orders)) || null}
@@ -595,6 +647,7 @@ export function ExpensesPage() {
                               trip={tripOf(part.tripId, part.items)}
                               shop={shopOf(tripShopId(part.items, tripById.get(part.tripId)))}
                               fullTotal={purchasePart(part.items, tripExpenses(part.tripId)).fullTotal}
+                              payments={paymentsNote(tripExpenses(part.tripId))}
                               renderEntry={renderExpense}
                               lineOf={(e) => lineByExpense.get(e.id) ?? null}
                               changePanel={purchasePanel(tripOf(part.tripId, part.items))}

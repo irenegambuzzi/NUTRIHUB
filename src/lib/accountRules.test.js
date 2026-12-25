@@ -71,7 +71,7 @@ describe('"Change purchase ▾" with accounts', () => {
 
   it('says it in words, singular with 1', () => {
     expect([accountLine(1), accountLine(3)]).toEqual(['The 1 expense of this purchase is paid from here.', 'The 3 expenses of this purchase are paid from here.'])
-    expect(accountToast(2, [row('a', 5, 'joint', 'Cash A'), row('b', 6, 'joint', 'Vouchers')], ACCOUNTS)).toBe('From account changed for 2 expenses of this purchase · Cash A €5.00 · Vouchers €6.00')
+    expect(accountToast(2, [row('a', 5, 'joint', 'Cash A'), row('b', 6, 'joint', 'Vouchers')], ACCOUNTS)).toBe('From account changed for 2 expenses of this purchase · Vouchers €6.00 · Cash A €5.00')
     expect(accountToast(1, [row('a', 5, 'irene', 'Bank A')], ACCOUNTS)).toBe('From account changed for 1 expense of this purchase · the main account')
   })
 })

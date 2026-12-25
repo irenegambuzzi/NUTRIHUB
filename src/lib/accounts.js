@@ -192,11 +192,12 @@ export const paymentsOf = (expenses) => sumPerAccount(expenses.flatMap(piecesOf)
 export const onMainAccounts = (expenses, accounts) =>
   expenses.every((e) => !e.account_parts && e.account_id && accountById(accounts, e.account_id)?.is_main && accountById(accounts, e.account_id).owner_code === e.paid_by)
 
-// "From Vouchers €60.00 · Bank A €9.72" under a purchase, "From Wallet A"
-// with one account; '' when it is just the payer's main account.
+// "From Vouchers €60.00 · Bank A €9.72" under a purchase (the largest
+// first), "From Wallet A" with one account; '' when it is just the payer's
+// main account.
 export function paymentsText(expenses, accounts) {
   if (!accountsStart(accounts)) return ''
-  const list = paymentsOf(expenses)
+  const list = paymentsOf(expenses).sort((a, b) => b.cents - a.cents)
   if (!list.length || (list.length === 1 && onMainAccounts(expenses, accounts))) return ''
   if (list.length === 1) return `From ${accountName(accounts, list[0].account_id)}`
   return `From ${list.map((p) => `${accountName(accounts, p.account_id)} ${euroText(p.cents)}`).join(' · ')}`
@@ -367,3 +368,51 @@ export function accountTransferText(t, accounts) {
 }
 
 export const adjustedLabel = (start) => `Adjusted to bank ${dayMonthText(start)}`
+
+// ── The list of the "Accounts" section ────────────────────────────
+
+// What happened between the accounts in [from, to), newest first: transfers
+// (those of before accounts start too), debts paid back, corrections and
+// expired vouchers. → [{ key, kind, day, cents, row, settlement }]; kind:
+// transfer | settlement (with its transfer) | deposit | correction | expired
+export function accountList({ transfers = [], entries = [], settlements = [] }, from, to) {
+  const within = (day) => day >= from && day < to
+  const settledBy = new Map(settlements.filter((s) => s.transfer_id).map((s) => [s.transfer_id, s]))
+  return [
+    ...transfers.map((row) => ({ key: `t-${row.id}`, kind: settledBy.has(row.id) ? 'settlement' : 'transfer', day: row.transfer_date, cents: toCents(row.amount), row, settlement: settledBy.get(row.id) ?? null })),
+    ...settlements.filter((s) => !s.transfer_id).map((row) => ({ key: `s-${row.id}`, kind: 'deposit', day: row.settle_date, cents: toCents(row.amount), row, settlement: row })),
+    ...entries.map((row) => ({ key: `x-${row.id}`, kind: row.kind, day: row.entry_date, cents: toCents(row.amount), row, settlement: null })),
+  ]
+    .filter((x) => within(x.day))
+    .sort((a, b) => b.day.localeCompare(a.day) || String(b.row.created_at ?? '').localeCompare(String(a.row.created_at ?? '')))
+}
+
+// Whether anything uses the account (then it can only be archived).
+export const isUsed = (account, rows, orders = []) => movementsIn(rows).some((m) => m.account_id === account.id) || orders.some((o) => o.account_id === account.id)
+
+// The day a new account starts on in its form: the day all accounts start,
+// for a month after it (they are added together); later, today.
+export function newAccountDay(accounts, today) {
+  const start = accountsStart(accounts)
+  if (!start) return today
+  const soon = parseLocalDate(start)
+  soon.setDate(soon.getDate() + 31)
+  return parseLocalDate(today) <= soon ? start : today
+}
+
+// Why a transfer between two accounts can't be saved ('' when it can).
+// `limitCents`: the most a settlement may be (its debt), or null.
+export function accountTransferProblem({ from, to, amountText, amount, date, dateOk }, { today, limitCents = null }) {
+  if (!from) return 'Choose the account the money left.'
+  if (!to) return 'Choose the account the money went to.'
+  if (from === to) return '"From" and "To" must be different.'
+  return amountDayProblem({ amountText, amount, date, dateOk }, { today, limitCents })
+}
+export function amountDayProblem({ amountText, amount, date, dateOk }, { today, limitCents = null, limitText = 'The debt is only' }) {
+  if (!String(amountText ?? '').trim()) return 'Enter the amount.'
+  if (!(amount > 0)) return 'Enter an amount above 0, like 300 or 19,52.'
+  if (limitCents !== null && toCents(amount) > limitCents) return `${limitText} ${euroText(limitCents)}.`
+  if (!dateOk || !date) return 'Fix the date first (DD/MM/YYYY).'
+  if (date > today) return 'This day is after today.'
+  return ''
+}

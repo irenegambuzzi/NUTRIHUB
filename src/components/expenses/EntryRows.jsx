@@ -7,7 +7,7 @@ import { ShopTag } from '../ui/ShopIcon'
 import { parseLocalDate } from '../../lib/week'
 import { receiptOrder } from '../../lib/moneyList'
 import { purchaseCouponNote } from '../../lib/discounts'
-import { PartAmount, SharedPartsNote } from './SharedParts'
+import { PartAmount, PaymentsNote, SharedPartsNote } from './SharedParts'
 import { PhotoCount, PhotoCountButton } from './PurchasePhotos'
 
 const paidByLabel = (value) => PAID_BY_OPTIONS.find((o) => o.value === value)?.label || value
@@ -45,8 +45,9 @@ function Row({ title, detail, note = '', extra = null, amount, amountNode = null
 // with parts also shows them (plan 9K); in a personal view its part reads
 // "€100.00 of €268.58". `photoPanel` (with `photoCount`): the expense is all
 // a sorted group shows of its purchase, so the purchase's receipt photos
-// (plan 9S, K312) open under it with the small camera.
-export function ExpenseRow({ expense, names, shopOf, noteOf = () => '', onEdit, onDelete, photoCount = 0, photoPanel = null }) {
+// (plan 9S, K312) open under it with the small camera. `payments`: the
+// account it was paid from when it isn't its payer's main one (plan 9U).
+export function ExpenseRow({ expense, names, shopOf, noteOf = () => '', onEdit, onDelete, photoCount = 0, photoPanel = null, payments = '' }) {
   const [photosOpen, setPhotosOpen] = useState(false)
   const { main, sub } = names(expense.category_id)
   const shop = shopOf?.(expense.shop_id)
@@ -56,7 +57,12 @@ export function ExpenseRow({ expense, names, shopOf, noteOf = () => '', onEdit, 
       title={expense.description || sub || main || 'Expense'}
       detail={parts.flatMap((part, i) => (i ? [' · ', part] : [part]))}
       note={noteOf(expense)}
-      extra={<SharedPartsNote expense={expense} />}
+      extra={
+        <>
+          <PaymentsNote text={payments} />
+          <SharedPartsNote expense={expense} />
+        </>
+      }
       amountNode={<PartAmount expense={expense} className="text-[var(--color-text-soft)]" />}
       before={
         <>
@@ -113,7 +119,8 @@ export function IncomeRow({ entry, names, onEdit, onDelete }) {
 // ("(order discount −€3.23)") and `extra` (its own button). `photoCount`,
 // `photoPanel`: its receipt photos (plan 9S, K312), as on PurchaseGroup.
 // `lineOf(expense)` → its purchase line: the order of the receipt (plan 9T, K325).
-export function TripRow({ part, trip, shop, renderEntry, lineOf = () => null, changePanel = null, photoCount = 0, photoPanel = null, fullTotal = null, icon: Icon = ShoppingCart, note = null, extra = null }) {
+// `payments`: the accounts the whole of it was paid from (plan 9U), or ''.
+export function TripRow({ part, trip, shop, renderEntry, lineOf = () => null, changePanel = null, photoCount = 0, photoPanel = null, fullTotal = null, icon: Icon = ShoppingCart, note = null, extra = null, payments = '' }) {
   const [open, setOpen] = useState(false)
   const [changing, setChanging] = useState(false)
   const date = trip?.trip_date ?? part.items[0].expense_date
@@ -134,6 +141,7 @@ export function TripRow({ part, trip, shop, renderEntry, lineOf = () => null, ch
             {dateLabel(date)} · {payers.join(', ')}
             {rowNote && ` · ${rowNote}`}
           </span>
+          <PaymentsNote text={payments} />
         </span>
         <span className="flex items-center gap-1.5 shrink-0">
           <span className="text-right">

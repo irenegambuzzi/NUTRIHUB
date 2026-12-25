@@ -26,7 +26,10 @@ const JOINT_LABEL = ACCOUNT_OPTIONS.find((o) => o.value === JOINT)?.label ?? JOI
 //   jointNow  – Joint's money up to and including the period's last day
 //               (plan 9P K234; every period kind, also ≤ 0), or null while
 //               not known (the line is hidden)
-export function TransfersSection({ rows, allRows, ready, jointNow }) {
+//   accountForm – supabase/035 is there but no account yet (plan 9U): (close)
+//               → the "Add account" form; with the first account "Accounts"
+//               takes the place of this section
+export function TransfersSection({ rows, allRows, ready, jointNow, accountForm = null }) {
   // The inline card: null, { kind: 'add' }, or { kind: 'edit', row }.
   const [form, setForm] = useState(null)
   // Closed each time Money opens; kept open through a new period or pill.
@@ -42,7 +45,13 @@ export function TransfersSection({ rows, allRows, ready, jointNow }) {
             <Plus size={14} /> Add transfer
           </Button>
         )}
+        {accountForm && !form && (
+          <Button variant="ghost" onClick={() => setForm({ kind: 'account' })} className="min-h-9 px-3 py-1.5 text-xs">
+            <Plus size={14} /> Add account
+          </Button>
+        )}
       </div>
+      {form?.kind === 'account' && accountForm?.(close)}
 
       {ready === false && <p className="text-xs text-[var(--color-text-muted)]">{TRANSFERS_NOTICE}</p>}
 
@@ -54,7 +63,7 @@ export function TransfersSection({ rows, allRows, ready, jointNow }) {
             </p>
           )}
 
-          {form && <TransferForm key={form.row?.id ?? 'add'} initial={form.row ?? null} allRows={allRows} onClose={close} />}
+          {form && form.kind !== 'account' && <TransferForm key={form.row?.id ?? 'add'} initial={form.row ?? null} allRows={allRows} onClose={close} />}
 
           <div className="space-y-2">
             <ClosedBar icon={ArrowLeftRight} label={`Transfers (${rows.length})`} open={listOpen} onToggle={() => setListOpen((v) => !v)} />
@@ -129,7 +138,7 @@ function AccountPills({ label, value, onChange, disabledValue = null }) {
 // "Add transfer" / "Edit transfer" (K231): inline, no popup. Edit is the
 // same card filled in; a row keeps its kind. One id per form, so a second
 // press (or Retry) saves once.
-function TransferForm({ initial, allRows, onClose }) {
+export function TransferForm({ initial, allRows, onClose }) {
   const [id] = useState(() => initial?.id ?? crypto.randomUUID())
   const [kind, setKind] = useState(initial ? kindOf(initial) : KIND_TRANSFER)
   const [date, setDate] = useState(initial?.transfer_date ?? localDateString())

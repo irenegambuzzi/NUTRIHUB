@@ -16,6 +16,10 @@ export function SharedPartsNote({ expense }) {
   )
 }
 
+// The accounts something was paid from (plan 9U, lib/accounts paymentsText);
+// nothing for ''.
+export const PaymentsNote = ({ text }) => (text ? <span className="text-[10px] text-[var(--color-text-muted)] block break-words">{text}</span> : null)
+
 // An expense's amount; in a personal view a Shared expense's part, with
 // "of €268.58" under it.
 export function PartAmount({ expense, className = '' }) {

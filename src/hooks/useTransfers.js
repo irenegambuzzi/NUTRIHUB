@@ -4,7 +4,7 @@ import { attempt, deleteWithUndo, must } from '../lib/db'
 import { useOnline } from '../lib/connection'
 import { showToast } from '../lib/feedback'
 import { isMissingTable } from '../lib/tableStore'
-import { transferStore } from '../lib/stores'
+import { settlementStore, transferStore } from '../lib/stores'
 import { TRANSFERS_NOTICE, savedMessage } from '../lib/transfers'
 import { accountTransferText } from '../lib/accounts'
 import { accountReason, accountsNow } from './useAccounts'
@@ -82,6 +82,8 @@ export function updateTransfer(before, row) {
   const put = async (values, toast) => {
     const saved = must(await supabase.from('transfers').update(values).eq('id', before.id).select())
     transferStore.upsertLocal(saved)
+    // A transfer that paid a debt back changes its settlement too (035).
+    if (settlementStore.getSnapshot().rows.some((s) => s.transfer_id === before.id)) await settlementStore.refresh()
     if (toast) showToast({ message: 'Transfer changed', action: { label: 'Undo', onClick: () => attempt(() => put(oldValues, false), { onFail: refresh }) } })
     return saved[0]
   }

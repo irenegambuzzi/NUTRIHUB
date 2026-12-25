@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  accountList, accountTransferProblem, amountDayProblem, isUsed, newAccountDay,
   accountChoices, accountMovements, accountOf, accountProblem, accountTransferText, accountsStart, adjustedLabel, assignText, balancesOn, changedAccount,
   correctionMonths, debtText, debtsOf, euroText, hasAccountsOn, lastCheckText, mainAccountOn, movementsIn, paymentsOf, paymentsProblem, paymentsText,
   piecesOf, signedText, splitPayments, toCents, totalOn, withAmount, withoutAccount, withoutAccountText,
@@ -267,6 +268,47 @@ const inAccounts = (accounts, rows, scope, day) => {
   const own = accounts.filter((a) => scope === 'all' || a.owner_code === scope)
   return totalOn(own, balancesOn(own, rows, day), day)
 }
+
+describe('the "Accounts" section', () => {
+  it('the list of the period: old transfers too, a settlement with its transfer or as a deposit, corrections, expired; newest first', () => {
+    const old = { id: 'old', amount: 5, from_code: 'irene', to_code: 'joint', transfer_date: '2026-12-20' }
+    const plain = transfer(300, BANK_A, JOINT, '2027-01-05')
+    const paid = transfer(20, JOINT, BANK_A, '2027-01-20')
+    const settled = { id: 's1', transfer_id: paid.id, settle_date: '2027-01-20', amount: 20, debtor_code: 'joint', creditor_code: 'irene' }
+    const deposit = { id: 's2', transfer_id: null, settle_date: '2027-01-21', amount: 30, debtor_code: 'joint', creditor_code: 'irene' }
+    const rows = { transfers: [old, plain, paid], settlements: [settled, deposit], entries: [entry('correction', -2, CASH_A, '2027-01-10'), entry('expired', -16, VOUCHERS, '2027-02-01')] }
+    expect(accountList(rows, S, '2027-02-01').map((x) => [x.kind, x.cents])).toEqual([['deposit', 3000], ['settlement', 2000], ['correction', -200], ['transfer', 30000]])
+    expect(accountList(rows, S, '2027-02-01')[1].settlement).toBe(settled)
+    expect(accountList(rows, '2026-12-01', S).map((x) => x.row.id)).toEqual(['old'])
+    expect(accountList({}, S, '2027-02-01')).toEqual([])
+  })
+
+  it('used: any row or order with the account, also part of one', () => {
+    const rows = { ...NONE, expenses: [expense(3, 'joint', [part(CASH_A, 1), part(JOINT, 2)])] }
+    expect([isUsed(CASH_A, rows), isUsed(WALLET_A, rows), isUsed(WALLET_A, rows, [{ account_id: WALLET_A.id }])]).toEqual([true, false, true])
+  })
+
+  it('a new account starts with the others in their first month, later today', () => {
+    expect(newAccountDay([], '2026-12-25')).toBe('2026-12-25')
+    expect([newAccountDay(ALL, '2026-12-25'), newAccountDay(ALL, '2027-01-20'), newAccountDay(ALL, '2027-03-01')]).toEqual([S, S, '2027-03-01'])
+  })
+
+  it('what stops a transfer, a settlement or expired vouchers', () => {
+    const ok = { from: 'a', to: 'b', amountText: '5', amount: 5, date: S, dateOk: true }
+    const why = (changes, limits) => accountTransferProblem({ ...ok, ...changes }, { today: S, ...limits })
+    expect(why({})).toBe('')
+    expect(why({ from: '' })).toBe('Choose the account the money left.')
+    expect(why({ to: '' })).toBe('Choose the account the money went to.')
+    expect(why({ to: 'a' })).toBe('"From" and "To" must be different.')
+    expect(why({ amountText: ' ' })).toBe('Enter the amount.')
+    expect(why({ amount: 0 })).toContain('above 0')
+    expect(why({ amount: NaN })).toContain('above 0')
+    expect([why({}, { limitCents: 499 }), why({}, { limitCents: 500 })]).toEqual(['The debt is only €4.99.', ''])
+    expect(why({ dateOk: false })).toBe('Fix the date first (DD/MM/YYYY).')
+    expect(why({ date: '2027-01-02' })).toBe('This day is after today.')
+    expect(amountDayProblem(ok, { today: S, limitCents: 0, limitText: 'Vouchers has only' })).toBe('Vouchers has only €0.00.')
+  })
+})
 
 describe('the top card since S', () => {
   it('Irene in January: 700 + 1600 − 900 − 300 − 50 = 1050 = Bank A 1030 + Cash A 20', () => {
