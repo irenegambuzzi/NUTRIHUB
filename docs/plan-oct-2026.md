@@ -55,6 +55,8 @@ Contents
      with durables, the search over all names of a card
    - 9T. MONEY photos apart from SHOP (K319–K325, decided 24/12, as built;
      no SQL)
+   - 9U. Accounts (K9, K257–K263, K328–K340, decided 25/12, as built; SQL
+     035): "From account" / "To account", balances, debts, corrections, vouchers
 10. Risks and decisions
 
 ---
@@ -6880,7 +6882,7 @@ K198 B. Parts F–G: the read-only queries and the test labels.
 - **K207** The ▾ on every purchase row of "Expenses History" (SHOP, MONEY, merged, order groups — order groups through the existing save_order_group).
 - **K208** (A) Changing Paid by also changes the payer of the purchase's SHOP cards (Reopen brings them back with the corrected payer). MONEY purchases have no cards.
 - **K209** (A) A new SQL function change_purchase in one transaction with a "was" guard against another device; Undo = the same call with the old values (report C.3).
-- **K210** Option 1: a 4th payer "Joint" (label "Joint" through PAID_BY_OPTIONS) for everything paid from the household's shared Revolut account; deposits into it are TRANSFERS (never an expense, never income), so every pill matches one real account. Personal use of it = an expense "Paid by Joint" + a transfer back from that person; a person's own money that lands in it and is moved out again = not recorded. The transfer screen is designed before prompt 2.
+- **K210** Option 1: a 4th payer "Joint" (label "Joint" through PAID_BY_OPTIONS) for the household's shared costs, paid from its shared bank account; deposits into it are TRANSFERS (never an expense, never income). Until accounts start (9U) every pill stands for one real account; from that day on a payer is only whose cost it is, may have several accounts, and "From account" says which one paid. Personal use of it = an expense "Paid by Joint" + a transfer back from that person; a person's own money that lands in it and is moved out again = not recorded. The transfer screen is designed before prompt 2.
 - **K211** October 2026 is not changed; the shared-account rules apply from November 2026.
 - **K212** The shared account holds only shared money; personal use is paid back (at least the same amount); personal money that lands in it is moved to the person's own account.
 - **K213** "Aptamil Nutribio 1 infant formula" 14/11 €19.52 is personal (Akbar, a donation): its line becomes Paid by Joint and the €20 of 14/11 a transfer Akbar → Joint; "Almond & sesame bar" €0.48 is not personal.
@@ -7685,8 +7687,8 @@ database and shows live on every device. It is no longer lost when the screen
 closes, the app loads again, or another device opens it. "Reopen purchase" and
 "Undo" of a SHOP purchase give back everything typed for it. No new table, SQL
 or package: the existing `household_settings` (`key`, `value`, `updated_at`)
-is used, only its keys starting `confirm_draft:`. Next decision number: K326
-(after 9R).
+is used, only its keys starting `confirm_draft:`. Next decision number: K341
+(after 9U).
 
 **What is kept, one row per field** (`src/lib/confirmDraft.js`):
 
@@ -7788,7 +7790,7 @@ category and the 1× label are put right on the card, different things with a
 similar name can be lines of their own, and the order is that of the receipt.
 
 **Cancelled 23/12:** reading receipt photos with AI (round 8) and the Telegram
-bot (K176). Neither is built. Next decision number: **K326** (K311–K313 were
+bot (K176). Neither is built. Next decision number: **K341** (after 9U; K311–K313 were
 built in 9S; K315 is the order of work).
 
 **Decisions**
@@ -7893,7 +7895,7 @@ browser with made-up data at 390 and 1280 px; not on an iPhone.
 **Goal.** The same "bought" total on every SHOP screen, receipt photos in
 MONEY, old photos deleted at once, "Add to HOME" that is not on by itself for
 a new name, "Edit expense" that corrects its purchase too, and a search that
-reads all names of a card together. Next decision number: **K326**.
+reads all names of a card together. Next decision number: **K341** (9U).
 
 **Decisions**
 
@@ -8009,7 +8011,7 @@ tests; the headings measured in a browser at 320, 375, 390, 768 and 1280 px.
 
 **Goal.** Receipt photos of MONEY live and go with their purchase in MONEY,
 and SHOP → Receipts is about SHOP only. The items of a purchase are listed as
-on the receipt. Next decision number: **K326**.
+on the receipt. Next decision number: **K341** (9U).
 
 **Words.** A SHOP purchase has `shopping_trips.source` 'shop'; a MONEY purchase
 'money' or 'merged'. A SHOP photo is on a SHOP purchase or on none; a MONEY
@@ -8094,6 +8096,152 @@ purchase), `moneyPurchase` (no photo ids), `trips` (`photosGoText`). 156 files,
 2958 → 158 files, 2992 tests. Lint without warnings (the old one in
 `supabase/migrations.test.js` too), build ok. Looked at in a browser with made-up data at 320, 375
 and 390 px: the page can't be moved sideways; not on an iPhone.
+
+---
+
+### 9U. Accounts (K9, K257–K263, K328–K340, decided 25/12, as built; SQL 035)
+
+**Goal.** MONEY knows which account the money left or arrived in, so that
+BALANCE is what the bank says. "Paid by" stays *whose cost it is*; new is "From
+account" (income: "To account"), *which account it moved*. Next decision number:
+**K341**.
+
+**The start.** S = the earliest `opening_date` of all accounts, always read from
+the data, never written in the code. A row dated before S has no account, changes
+no balance, and its form shows no account. An account added later has its own
+opening date; only rows from that day on may use it. Before 035, or with 035 and
+no account yet, the app is exactly what it was.
+
+**Real names stay out of this repo.** It is public: accounts are data, added in
+the app. Code, SQL, tests and this plan only say "Bank A", "Wallet A", "Cash A",
+"Joint bank", "Vouchers", with made-up amounts.
+
+**Decisions**
+
+- **K9, K257–K263** (the base, decided as one block)
+  - An account has one owner (Irene, Akbar or Joint), and each owner exactly one
+    main account. Forms start on it; it is changed only when it was another one.
+  - The balance is the opening balance plus the rows themselves. There is no
+    payments table to keep in step, so delete + Undo, Edit, Merge, Split and
+    Reopen stay right by themselves.
+  - One receipt may be paid from several accounts ("+ Add payment"). It stays one
+    purchase and is saved only when the payments are exactly its total, after
+    discounts and coupon. The payments are spread over its lines: an account
+    first pays the lines of its own owner, the rest follows the order of the
+    receipt. Only a line that is cut has `account_parts`.
+  - Debts, since S, per pair of people, net, as of today: a cost of Y from an
+    account of X → "Y owes X"; income of Y into an account of X → "X owes Y". A
+    plain transfer is no debt and pays none back.
+  - "Settle", all or part, never more than the debt: a transfer between the two
+    main accounts (others can be chosen), or "Count it as a deposit" (nothing
+    moves; only when Joint owes). Deleting a settlement brings the debt back.
+  - Another payer moves the account to that payer's main one; several accounts
+    have to be chosen again. A cost of Joint from Irene's account is right, so
+    the database never guesses when only the payer changes.
+  - Coupons and discounts are only for the store's own promotions, never for
+    paying with vouchers.
+- **K328** Income category "Refunds" (added by 035 when there is none).
+- **K329** Money → "Accounts" takes the place of "Transfers": Income, Accounts,
+  Orders, Expenses. "Joint now" and "Starting balance" are gone once there is an
+  account; old rows of that kind still show in their period.
+- **K330** "Check balance": the real balance is typed. The same → "Last check …
+  matches". Different → the difference, the last check and the movements since;
+  "Look for it first" saves nothing, "Save correction" needs its reason.
+- **K331** Small rules: a balance may be below zero (red); more vouchers than
+  there are is only a yellow line; a balance that isn't 0 is normal and never
+  warned about; today's balances don't count rows dated later.
+- **K332** The owner of an account stays. Moving it = a new account, a transfer of
+  the rest, and archiving the old one (only at €0.00, never a main account).
+- **K333** "Vouchers expired": part or all of the balance, no expense, no
+  correction, its own label EXPIRED.
+- **K334** Corrections are no expense and no income. Per calendar month, minus and
+  plus apart. A minus one has "Turn into expense": both in one step, the balance
+  doesn't change, Undo.
+- **K335** An online order or order group has one account; no "+ Add payment", also
+  when its expense is edited.
+- **K336** An account opened shows its movements, newest first, since the last
+  check or since it started ("Show all"); a purchase is one line.
+- **K337** Since S a leftover of 0 or below is counted and shown (before S K166
+  stays): otherwise BALANCE would not be the bank's.
+- **K338** "Includes dated after today −€x" on the top card when its period has rows
+  dated later, because Accounts doesn't count them yet.
+- **K339** Rows since S without an account: "N entries have no account yet", with
+  "Use the main accounts".
+- **K340** Another amount for one expense of a purchase paid from several accounts:
+  the difference goes to that line's account (a cut line: its biggest part), and
+  a yellow line names it and "Change purchase ▾ → From account". "Check prices"
+  says it in a toast.
+
+**The top card** (`src/lib/leftover.js` `bankCard`). A period that ends before S,
+or an account in this scope without its opening balance: as before. Else BALANCE
+is the sum of that person's accounts at the end of the period ("Everyone": all).
+
+| Period | Leftover |
+| --- | --- |
+| starts on S | the opening balances |
+| starts after S | the balances the day before |
+| goes over S | the old leftover, plus "Adjusted to bank dd/mm" = opening balances − what the app had the day before S |
+| Week | none (K169) |
+
+Grey lines, only when not €0.00: "Transfers · …", "Paid for …" / "Paid by …",
+"Received for …" / "Received by …", "Corrections", "Expired vouchers", "Opening
+balance · {name}" (an account that opened inside the period), "Entries without an
+account". Example, Irene in January: 700 + 1,600 − 900 − 300 (transfers) − 50
+(paid for Joint) = 1,050 = Bank A 1,030 + Cash A 20. Income, Expenses, charts,
+"Totals per category" and "By store" don't change.
+
+**As built**
+
+- *SQL* `supabase/035_accounts.sql` (run by hand after 034; 40 check rows): tables
+  `money_accounts`, `account_entries`, `debt_settlements`; columns `account_id`
+  (expenses, income, orders), `account_parts` (expenses), `from_account`,
+  `to_account` (transfers). Its header lists every trigger and function.
+- *Triggers protect every path*, old app versions too: no account before S, the
+  main account when none is sent. With no main account open that day, or an old
+  "Shared" row, the column stays empty and K339 counts it; nothing is refused.
+- *Wrappers, not copies*: `confirm_purchase_accounts` calls `confirm_shopping_trip`
+  and then sets the accounts by the lines' position; `save_order_group_accounts`
+  the same around `save_order_group`. `change_purchase` is replaced; a request
+  without account keys does what 034 did.
+- *Pure logic*: `src/lib/accounts.js` (balances, debts, spreading, texts),
+  `src/lib/accountChoice.js` (the state of the field), `src/lib/changePurchase.js`
+  (`withDate`, `withAccounts` give exactly what the trigger saves, so Undo is
+  never refused).
+- *The accounts are read once*, after the login (`AccountsReader` in `App.jsx`),
+  and kept on the device; forms only follow. Balances need a connection.
+- *Forms*: `components/expenses/AccountField.jsx` with
+  `hooks/useAccountChoice.js`, in Add / Edit expense, Add / Edit income, Confirm
+  purchase, the order form and the "Order group" sheet, and in "Change purchase ▾"
+  (a fourth choice, also for an order group; "Paid by" there shows it too).
+- *Draft*: `confirm_draft:p:account` (9Q). Reopen gives the payments back; with
+  another total they have to be put right first.
+- *Section*: `components/expenses/AccountsSection.jsx`, `AccountForms.jsx`,
+  `hooks/useAccounts.js`. The number keyboard of a phone has no minus, so amounts
+  that may be below zero have a +/− button.
+- *Rows*: a purchase or expense says "From …" when it isn't just its payer's main
+  account; several accounts are added up, the largest first.
+
+**Edge cases**
+
+- Undo of a row that had no account and is dated S or later gives it the main one:
+  the trigger fills it.
+- An old "Shared" expense can't move to S or later before its payer is chosen.
+- An account added with an earlier opening date moves S back: rows between the new
+  and the old S have no account until "Use the main accounts" (K339).
+- A correction keeps its amount and account when it becomes an expense.
+
+**Tests.** New: `src/lib/accounts.test.js` (with random households: BALANCE of each
+person = the sum of their accounts, Everyone = all, to the cent),
+`accountChoice.test.js`, `accountRules.test.js`, `supabase/accounts.test.jsx` (forms),
+`accountsSection.test.jsx` (Accounts and the top card), `accountsChange.test.jsx`
+(Change purchase, order group, Confirm purchase, draft, Reopen), and 035 in
+`supabase/migrations.test.js`. One old test changed: "no SQL file after 028 touches
+them …" lists the later files by name, and 035 is one more. 158 files, 2992 → 164
+files, 3117 tests; lint without warnings, build ok. Looked at in a browser with
+made-up data at 375 and 320 px (before 035, empty table, accounts that start next
+month, running, offline): the page can't be moved sideways, and the new buttons are
+36 px or more; the calendar icon inside every date field stays 28 px as before.
+Not on an iPhone, and not on the real database.
 
 ---
 

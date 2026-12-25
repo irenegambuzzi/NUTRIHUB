@@ -1,14 +1,17 @@
 import { PAID_BY_OPTIONS } from '../data/constants'
 
-// Who paid, for new data (plan 9P K210, K216, K217, K225). Every Money pill
-// is one real bank account: each person's own, and "Joint" (the household's
-// shared account). "Shared" (one expense split between the two people,
-// plan 9K) stays only on the rows that already have it.
+// Who paid, for new data (plan 9P K210, K216, K217, K225): whose cost it is,
+// one of the two people or "Joint" (the household). Until accounts start
+// (plan 9U) that also stood for one real bank account each; from that day on
+// a payer may have several accounts, and "From account" says which one paid.
+// "Shared" (one expense split between the two people, plan 9K) stays only on
+// the rows that already have it.
 
 export const SHARED_PAYER = 'shared'
 export const JOINT = 'joint'
 
-// The accounts, in the order of PAID_BY_OPTIONS: the two people and Joint.
+// The payers on offer, in the order of PAID_BY_OPTIONS: the two people and
+// Joint. (Named before 9U; the real accounts are in lib/accounts.js.)
 export const ACCOUNT_OPTIONS = PAID_BY_OPTIONS.filter((o) => o.kind === 'person' || o.kind === 'account')
 export const ACCOUNTS = ACCOUNT_OPTIONS.map((o) => o.value)
 const SHARED_OPTION = PAID_BY_OPTIONS.find((o) => o.value === SHARED_PAYER)

@@ -238,7 +238,7 @@ export function balancesOn(accounts, rows, day = null) {
 // Everything in the accounts that have started, in cents.
 export const totalOn = (accounts, balances, day) => accounts.filter((a) => a.opening_date <= day).reduce((s, a) => s + (balances.get(a.id) ?? 0), 0)
 
-// ── Debts (K261, plan 9U) ─────────────────────────────────────────
+// ── Debts (plan 9U) ─────────────────────────────────────────
 
 // Who owes whom, counted since S up to `today`, one net line per pair: a
 // cost of Y paid from an account of X → Y owes X; income of Y that arrived

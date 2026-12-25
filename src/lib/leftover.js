@@ -17,8 +17,8 @@ import { CORRECTION, accountById, accountsStart, adjustedLabel, movementsIn, pie
 // parts of Shared expenses with parts (K9 scaling, K14); Shared expenses
 // without parts and Shared income are in no person (K4).
 //
-// Plan 9P (K218, K221–K224): every pill is one bank account (each person's
-// own, and Joint). Transfers between them and Joint's starting balance are no
+// Plan 9P (K218, K221–K224): until accounts start (9U) every pill stands for
+// one bank account (each person's own, and Joint). Transfers between them and Joint's starting balance are no
 // income and no expense, but they are money: an account's leftover and
 // BALANCE count its transfers in and out and its starting balance; the
 // household's count every starting balance (the transfers cancel out).

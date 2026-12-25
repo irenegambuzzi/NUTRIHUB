@@ -431,7 +431,7 @@ export function AccountTransferForm({ initial = null, accounts, settlement = nul
 const MOVE = 'move'
 const DEPOSIT = 'deposit'
 
-// "Settle" (K261): all of the debt or part of it. The money moves between
+// "Settle": all of the debt or part of it. The money moves between
 // two accounts, or — only when Joint owes — it counts as a deposit.
 export function SettleForm({ debt, accounts, onClose }) {
   const [ids] = useState(() => ({ settlement: crypto.randomUUID(), transfer: crypto.randomUUID() }))
