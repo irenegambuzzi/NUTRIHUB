@@ -1,10 +1,11 @@
 import { useMemo } from 'react'
 import { supabase } from '../lib/supabaseClient'
-import { OFFLINE_MESSAGE } from '../lib/db'
+import { OFFLINE_MESSAGE, must } from '../lib/db'
 import { isOffline } from '../lib/connection'
 import { showToast, toastSaveError } from '../lib/feedback'
 import { allExpenseStores, orderGroupStore, orderStore } from '../lib/stores'
-import { groupDiscount, groupErrorMessage, groupLabel, groupMembers, groupPayload, keptNote, placeOf, undoGroupPayload } from '../lib/orderGroups'
+import { accountsNow } from './useAccounts'
+import { accountEntries, groupDiscount, groupErrorMessage, groupLabel, groupMembers, groupPayload, keptNote, placeOf, undoAccountEntries, undoGroupPayload } from '../lib/orderGroups'
 
 // Order groups (plan 9I, supabase/028): several online orders that were one
 // order at the store, with one discount for the whole order spread over
@@ -36,8 +37,10 @@ function show(id, data) {
 
 // Runs save_order_group and shows the result; throws a plain error when it
 // is refused (for a change made in steps: the earlier steps are undone).
+// With `accounts` (plan 9U): the orders and their expenses get that account
+// in the same step (save_order_group_accounts, supabase/035).
 export async function saveOrderGroup(payload) {
-  const { data, error } = await supabase.rpc('save_order_group', { payload })
+  const { data, error } = await supabase.rpc(payload.accounts ? 'save_order_group_accounts' : 'save_order_group', { payload })
   if (error) throw Object.assign(new Error(groupErrorMessage(error)), { code: error.code, rolledBack: true })
   show(payload.id, data)
   return data
@@ -74,7 +77,7 @@ async function changeWithUndo(payload, { before, groupBefore, message }) {
   if (result.error) return result
   const undo = async () => {
     const now = orderStore.getSnapshot().rows.filter((o) => before.some((b) => b.id === o.id))
-    await run(undoGroupPayload({ id: payload.id, groupBefore, before, now }))
+    await run({ ...undoGroupPayload({ id: payload.id, groupBefore, before, now }), ...(payload.accounts ? { accounts: undoAccountEntries(payload.accounts) } : {}) })
   }
   showToast({ message, detail: keptNote(result.data.kept) || null, action: { label: 'Undo', onClick: undo } })
   return result
@@ -110,9 +113,21 @@ export function groupOrders({ id, singles, target = null, groups = orderGroupSto
 // "Save" in the "Order group" sheet: the discount (`discount` { kind,
 // value } or null) spread again over every order of the group, and its
 // store, order date and payer (`place`) — for all its orders and their
-// expenses.
-export function saveGroupDetails(group, members, { discount, place }) {
-  return changeWithUndo(groupPayload({ id: group.id, place, discount, members }), { before: members, groupBefore: group, message: 'Order group saved' })
+// expenses. `accountId` (plan 9U, K335): the one account of the whole group
+// (undefined: there are no accounts, nothing of them is sent).
+export async function saveGroupDetails(group, members, { discount, place, accountId }) {
+  const payload = groupPayload({ id: group.id, place, discount, members })
+  if (accountId !== undefined && !isOffline()) {
+    try {
+      const ids = members.map((o) => o.expense_id).filter(Boolean)
+      const rows = ids.length ? must(await supabase.from('expenses').select('id, account_id').in('id', ids)) : []
+      payload.accounts = accountEntries(members, { place, accountId }, accountsNow(), new Map(rows.map((e) => [e.id, e.account_id])))
+    } catch (error) {
+      toastSaveError(error)
+      return { data: null, error }
+    }
+  }
+  return changeWithUndo(payload, { before: members, groupBefore: group, message: 'Order group saved' })
 }
 
 // "Take out of the group": that order's share goes to 0, its price (and

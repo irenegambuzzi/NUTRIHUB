@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { attempt, deleteWithUndo, must } from '../lib/db'
 import { allIncomeStores, incomeCategoryStore, incomeSince } from '../lib/stores'
+import { accountReason } from './useAccounts'
 import { incomeCategoriesOrLegacy, incomeTypeFor, resolveIncomeCategories } from '../lib/incomeCategories'
 
 const refreshIncome = () => Promise.all(allIncomeStores().map((s) => s.refresh()))
@@ -107,15 +108,17 @@ export function useIncome(since) {
   const income = useMemo(() => resolveIncomeCategories(rows, categories, categoriesMissing), [rows, categories, categoriesMissing])
 
   // category_id is only sent once the column exists; the old type always
-  // goes along, matching the category.
+  // goes along, matching the category. `account` (plan 9U): the "To account"
+  // column, or nothing while the form shows no account.
   const toRow = useCallback(
-    ({ amount, incomeDate, categoryId, receivedBy, source }) => ({
+    ({ amount, incomeDate, categoryId, receivedBy, source, account }) => ({
       amount,
       income_date: incomeDate,
       income_type: incomeTypeFor(categoryId, categories),
       ...(categoriesMissing ? {} : { category_id: categoryId || null }),
       received_by: receivedBy,
       source: source || null,
+      ...account,
     }),
     [categories, categoriesMissing]
   )
@@ -127,7 +130,7 @@ export function useIncome(since) {
           const rows = must(await supabase.from('income').insert([toRow(values)]).select())
           allIncomeStores().forEach((s) => s.upsertLocal(rows))
         },
-        { retry: false }
+        { retry: false, messageOf: accountReason }
       ),
     [toRow]
   )
@@ -139,7 +142,7 @@ export function useIncome(since) {
           const rows = must(await supabase.from('income').update(toRow(values)).eq('id', id).select())
           allIncomeStores().forEach((s) => s.upsertLocal(rows))
         },
-        { retry: false, onFail: refreshIncome }
+        { retry: false, onFail: refreshIncome, messageOf: accountReason }
       ),
     [toRow]
   )

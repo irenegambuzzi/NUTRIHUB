@@ -11,6 +11,8 @@ import { queueCart, queueQuantity, setCart, takeToCart } from '../lib/offlineAct
 import { inCartOrder } from '../lib/grocery'
 import { moveInCartWrites, nextCartTime, placeOf, putBackWrites } from '../lib/cartOrder'
 import { showToast } from '../lib/feedback'
+import { accountOf, withAmount } from '../lib/accounts'
+import { accountsNow } from './useAccounts'
 
 async function createExpense(item, amount, when = new Date()) {
   // The budget category from the item category (see lib/budgetMap.js).
@@ -25,6 +27,26 @@ async function createExpense(item, amount, when = new Date()) {
       .single()
   )
   return data.id
+}
+
+// Another amount for the expense of a card: one paid from several accounts
+// gets the difference on its biggest part (plan 9U, K340).
+async function setExpenseAmount(id, amount) {
+  const was = accountsNow().length ? must(await supabase.from('expenses').select('*').eq('id', id).maybeSingle()) : null
+  must(await supabase.from('expenses').update({ amount, ...(was?.account_parts ? withAmount(was, amount) : {}) }).eq('id', id))
+}
+
+// Another payer for these expenses. With accounts (plan 9U) each one also
+// moves to that payer's main account on its day.
+async function setExpensesPayer(ids, payer) {
+  const accounts = accountsNow()
+  if (!accounts.length) return must(await supabase.from('expenses').update({ paid_by: payer }).in('id', ids))
+  const rows = must(await supabase.from('expenses').select('id, expense_date').in('id', ids))
+  const accountFor = (row) => accountOf({ day: row.expense_date, payer }, accounts).account_id
+  for (const account of new Set(rows.map(accountFor))) {
+    const same = rows.filter((row) => accountFor(row) === account).map((row) => row.id)
+    must(await supabase.from('expenses').update({ paid_by: payer, account_id: account, account_parts: null }).in('id', same))
+  }
 }
 
 const patchLocal = (id, fields) => groceryStore.patchLocal([id], fields)
@@ -231,7 +253,7 @@ export function useGroceryItems() {
             let expenseId = item.expense_id ?? null
             if (item.completed) {
               if (total > 0 && expenseId) {
-                must(await supabase.from('expenses').update({ amount: total }).eq('id', expenseId))
+                await setExpenseAmount(expenseId, total)
               } else if (total > 0) {
                 expenseId = await createExpense(item, total)
                 onFail(() => deleteExpense(expenseId))
@@ -266,7 +288,7 @@ export function useGroceryItems() {
       )
       const expenseIds = list.map((i) => i.expense_id).filter(Boolean)
       if (!result.error && expenseIds.length) {
-        await followUp('who paid the expenses', async () => must(await supabase.from('expenses').update({ paid_by: payer }).in('id', expenseIds)))
+        await followUp('who paid the expenses', () => setExpensesPayer(expenseIds, payer))
       }
       return result
     },

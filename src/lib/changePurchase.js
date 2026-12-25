@@ -20,6 +20,8 @@
 
 import { PAID_BY_OPTIONS } from '../data/constants'
 import { PART_COLUMNS, SHARED } from './sharedParts'
+import { accountOf, hasAccountsOn, onMainAccounts, paymentsOf, paymentsText, piecesOf, splitPayments, toCents } from './accounts'
+import { moneyText } from './decimal'
 import { parseLocalDate } from './week'
 
 export const CHANGE_PURCHASE_FILE = 'supabase/034_change_purchase.sql'
@@ -37,11 +39,15 @@ export const dayText = (date) => parseLocalDate(date).toLocaleDateString('en-GB'
 
 // What a purchase is now, in the request's shape, from its rows as read
 // (any extra columns are left out; rows sorted by id).
-export function purchaseState({ trip, expenses = [], photos = [], cards = [] }) {
+// With accounts (plan 9U, supabase/035) each expense also has the ones that
+// paid it; without any the shape is the one of 034.
+export function purchaseState({ trip, expenses = [], photos = [], cards = [], accounts = [] }) {
+  const withAccounts = accounts.length > 0 && expenses.some((e) => 'account_id' in e)
+  const accountsOf = (e) => (withAccounts ? { account_id: e.account_id ?? null, account_parts: e.account_parts ?? null } : {})
   return {
     trip: { trip_date: trip.trip_date, paid_by: trip.paid_by ?? null },
     expenses: expenses
-      .map((e) => ({ id: e.id, expense_date: e.expense_date, paid_by: e.paid_by, ...Object.fromEntries(PART_COLUMNS.map((c) => [c, part(e[c])])) }))
+      .map((e) => ({ id: e.id, expense_date: e.expense_date, paid_by: e.paid_by, ...Object.fromEntries(PART_COLUMNS.map((c) => [c, part(e[c])])), ...accountsOf(e) }))
       .sort(byId),
     photos: photos.map((p) => ({ id: p.id, receipt_date: p.receipt_date })).sort(byId),
     cards: cards.map((c) => ({ id: c.id, payer: c.payer })).sort(byId),
@@ -50,19 +56,21 @@ export function purchaseState({ trip, expenses = [], photos = [], cards = [] }) 
 
 // Every expense, the purchase itself and its receipt photos on `date`
 // (one date per purchase: an expense edited by hand to another day moves
-// too). Payers and cards stay as they are.
-export function withDate(state, date) {
+// too). Payers and cards stay as they are. The accounts are what the database
+// will save (its trigger): none before accounts start, the payer's main one
+// for an expense that comes over it.
+export function withDate(state, date, accounts = []) {
   return {
     ...state,
     trip: { ...state.trip, trip_date: date },
-    expenses: state.expenses.map((e) => ({ ...e, expense_date: date })),
+    expenses: state.expenses.map((e) => ({ ...e, expense_date: date, ...(knowsAccounts(state) ? accountOf({ ...e, day: date, payer: e.paid_by }, accounts) : {}) })),
     photos: state.photos.map((p) => ({ ...p, receipt_date: date })),
   }
 }
 
 // One payer for the whole purchase (K92, K205): every expense (merged ones
 // too), the purchase, and its SHOP cards (K208). Never "Shared" (K216), so
-// every part is cleared (9K K11).
+// every part is cleared (9K K11). The accounts (plan 9U) are for withAccounts.
 export function withPayer(state, payer) {
   const noParts = Object.fromEntries(PART_COLUMNS.map((c) => [c, null]))
   return {
@@ -72,6 +80,41 @@ export function withPayer(state, payer) {
     cards: state.cards.map((c) => ({ ...c, payer })),
   }
 }
+
+// The accounts of a purchase (plan 9U). `receipt`: its expenses in the order
+// of the receipt, with their amounts. `payments`: [{ account_id, cents }],
+// spread over them like on a new purchase, or null: each expense on its own
+// payer's main account. null when the payments don't add up exactly.
+const knowsAccounts = (state) => state.expenses.some((e) => 'account_id' in e)
+export function withAccounts(state, payments, receipt, accounts) {
+  if (!knowsAccounts(state)) return state
+  const payerOf = new Map(state.expenses.map((e) => [e.id, e.paid_by]))
+  const split = payments ? splitPayments(receipt.map((e) => ({ cents: toCents(e.amount), payer: payerOf.get(e.id) })), payments, accounts) : receipt.map(() => ({}))
+  if (!split) return null
+  const paid = new Map(receipt.map((e, i) => [e.id, split[i]]))
+  return { ...state, expenses: state.expenses.map((e) => ({ ...e, ...accountOf({ ...paid.get(e.id), day: e.expense_date, payer: e.paid_by }, accounts) })) }
+}
+
+// The account field of the panel starts on what paid the purchase now (the
+// state of lib/accountChoice.js): each payer's main account, one account, or
+// several with their amounts.
+export function purchaseChoice(receipt, accounts) {
+  const payer = startPayer(receipt, receipt.map((e) => ({ value: e.paid_by })))
+  if (!receipt.some((e) => piecesOf(e).length)) return null
+  if (onMainAccounts(receipt, accounts)) return { payer, list: [] }
+  const paid = paymentsOf(receipt)
+  return { payer, list: paid.length === 1 ? [{ account_id: paid[0].account_id }] : paid.map((p) => ({ account_id: p.account_id, text: moneyText(p.cents / 100) })) }
+}
+
+// Whether the panel offers "From account": the purchase's day has accounts.
+export const offersAccounts = (state, accounts) => knowsAccounts(state) && hasAccountsOn(accounts, state.trip.trip_date)
+// Since accounts start an expense is one person's or Joint's: an old Shared
+// one can't move there before its payer is chosen.
+export const SHARED_TO_ACCOUNTS = 'Choose who paid first ("Paid by"): from this day on an expense is Irene\'s, Akbar\'s or Joint.'
+export const dateNeedsPayer = (state, date, accounts) => hasAccountsOn(accounts, date) && state.expenses.some((e) => e.paid_by === SHARED)
+
+const accountKey = (e) => JSON.stringify([e.account_id ?? null, piecesOf(e.account_parts ? e : {}).map((p) => [p.account_id, p.cents]).sort()])
+export const sameAccounts = (a, b) => a.expenses.every((e, i) => accountKey(e) === accountKey(b.expenses[i]))
 
 export const changePayload = (tripId, was, now) => ({ trip_id: tripId, was, now })
 export const undoPayload = (payload) => changePayload(payload.trip_id, payload.now, payload.was)
@@ -112,6 +155,8 @@ export const dateLine = (n) => (n === 1 ? 'The 1 expense of this purchase moves 
 export const payerLine = (n) => (n === 1 ? 'The 1 expense of this purchase gets this payer.' : `All ${n} expenses of this purchase get this payer.`)
 const expensesText = (n) => `${n} expense${n === 1 ? '' : 's'}`
 export const dateToast = (n, date) => `Date changed for ${expensesText(n)} of this purchase · ${dayText(date)}`
+export const accountLine = (n) => (n === 1 ? 'The 1 expense of this purchase is paid from here.' : `The ${n} expenses of this purchase are paid from here.`)
+export const accountToast = (n, expenses, accounts) => `From account changed for ${expensesText(n)} of this purchase · ${paymentsText(expenses, accounts).replace(/^From /, '') || 'the main account'}`
 export const payerToast = (n, payer) => `Paid by changed for ${expensesText(n)} of this purchase · ${labelOf(payer)}`
 
 // Why a date can't be saved ('' when it can): the field's own check, then

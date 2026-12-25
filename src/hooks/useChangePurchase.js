@@ -6,8 +6,9 @@ import { refreshStartedStores } from '../lib/tableStore'
 import { allExpenseStores, groceryStore, receiptPhotoStore, tripStore } from '../lib/stores'
 import { CHANGED_MEANWHILE, purchaseState, refusalText, refusedByDatabase, undoPayload } from '../lib/changePurchase'
 import { PART_COLUMNS } from '../lib/sharedParts'
+import { accountsNow } from './useAccounts'
 
-// "Change purchase ▾" → Date / Paid by (plan 9P, K205–K209, K237): one call
+// "Change purchase ▾" → Date / Paid by / From account (plan 9P, K205–K209, K237): one call
 // to change_purchase (supabase/034), which writes every expense of the
 // purchase (merged ones too), the purchase, its receipt photos and its SHOP
 // cards together or not at all, and refuses when the purchase changed
@@ -17,14 +18,28 @@ import { PART_COLUMNS } from '../lib/sharedParts'
 
 // The purchase as it is in the database now, in the request's shape (lib/
 // changePurchase.js): the app's "was". null when the purchase is gone.
-// Throws if it can't be read.
+// Throws if it can't be read. `receipt` (plan 9U): its expenses in the order
+// of the receipt, for spreading payments over them.
 export async function readPurchase(tripId) {
+  return (await readWithReceipt(tripId))?.state ?? null
+}
+
+export async function readWithReceipt(tripId) {
   const [trip] = must(await supabase.from('shopping_trips').select('*').eq('id', tripId))
   if (!trip) return null
   const expenses = must(await supabase.from('expenses').select('*').eq('trip_id', tripId))
   const photos = must(await supabase.from('receipt_photos').select('*').eq('trip_id', tripId))
   const cards = must(await supabase.from('grocery_items').select('*').eq('trip_id', tripId))
-  return purchaseState({ trip, expenses, photos, cards })
+  const accounts = accountsNow()
+  const lines = accounts.length ? must(await supabase.from('shopping_trip_items').select('expense_id, position').eq('trip_id', tripId)) : []
+  return { state: purchaseState({ trip, expenses, photos, cards, accounts }), receipt: receiptOrder(expenses, lines) }
+}
+
+// The expenses by their line on the receipt; merged ones (no line) last.
+export function receiptOrder(expenses, lines = []) {
+  const place = new Map(lines.map((l) => [l.expense_id, l.position]))
+  const at = (e) => place.get(e.id) ?? Infinity
+  return [...expenses].sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)) || String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')) || String(a.id).localeCompare(String(b.id)))
 }
 
 // What was written, shown on this device at once (every list that has
@@ -33,7 +48,7 @@ export async function readPurchase(tripId) {
 // leftover's rows).
 function showLocally({ trip_id: tripId, now }) {
   for (const e of now.expenses) {
-    const patch = { expense_date: e.expense_date, paid_by: e.paid_by, ...Object.fromEntries(PART_COLUMNS.map((c) => [c, e[c]])) }
+    const patch = { expense_date: e.expense_date, paid_by: e.paid_by, ...Object.fromEntries(PART_COLUMNS.map((c) => [c, e[c]])), ...('account_id' in e ? { account_id: e.account_id, account_parts: e.account_parts } : {}) }
     allExpenseStores().forEach((s) => s.patchLocal([e.id], patch))
   }
   if (tripStore.isStarted()) tripStore.patchLocal([tripId], { trip_date: now.trip.trip_date, paid_by: now.trip.paid_by })

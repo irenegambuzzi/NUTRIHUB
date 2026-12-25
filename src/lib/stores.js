@@ -195,7 +195,63 @@ export const transferStore = createTableStore({
   compare: newestFirst('transfer_date'),
 })
 
-export const allIncomeStores = () => [...incomeSince.all(), ...incomeBefore.all(), incomeUsageStore].filter((s) => s.isStarted())
+// Accounts (supabase/035, plan 9U): the accounts (kept on the device, so the
+// forms know them at once), the corrections and expired vouchers, and the
+// debts paid back. Every row of each. Until 035 has been run the tables are
+// missing and nothing of it shows.
+export const moneyAccountStore = createTableStore({
+  name: 'money_accounts',
+  table: 'money_accounts',
+  persist: 'money_accounts',
+  optional: true,
+  query: (q) => q.order('sort').order('id'),
+  compare: (a, b) => (a.sort ?? 0) - (b.sort ?? 0) || String(a.name).localeCompare(String(b.name)),
+})
+
+export const accountEntryStore = createTableStore({
+  name: 'account_entries',
+  table: 'account_entries',
+  query: (q) => q.order('entry_date', { ascending: false }).order('id'),
+  paginate: true,
+  optional: true,
+  compare: newestFirst('entry_date'),
+})
+
+export const settlementStore = createTableStore({
+  name: 'debt_settlements',
+  table: 'debt_settlements',
+  query: (q) => q.order('settle_date', { ascending: false }).order('id'),
+  paginate: true,
+  optional: true,
+  compare: newestFirst('settle_date'),
+})
+
+// Every expense and income entry since the day accounts start (the key), with
+// what the balances, the debts and an account's movements need. Only made
+// once there is an account: the columns are there then.
+export const accountExpenses = storeFamily((start) =>
+  createTableStore({
+    name: 'expenses',
+    table: 'expenses',
+    columns: ['id', 'expense_date', 'amount', 'paid_by', ...PART_COLUMNS, 'account_id', 'account_parts', 'description', 'trip_id', 'shop_id', 'created_at'].join(', '),
+    query: (q) => q.gte('expense_date', start).order('expense_date').order('id'),
+    paginate: true,
+    accept: (row) => row.expense_date >= start,
+  })
+)
+
+export const accountIncome = storeFamily((start) =>
+  createTableStore({
+    name: 'income',
+    table: 'income',
+    columns: 'id, income_date, amount, received_by, account_id, source, created_at',
+    query: (q) => q.gte('income_date', start).order('income_date').order('id'),
+    paginate: true,
+    accept: (row) => row.income_date >= start,
+  })
+)
+
+export const allIncomeStores = () => [...incomeSince.all(), ...incomeBefore.all(), ...accountIncome.all(), incomeUsageStore].filter((s) => s.isStarted())
 
 // The saved color of each expense category (supabase/016).
 export const categoryColorStore = createTableStore({
@@ -318,7 +374,7 @@ export const confirmDraftStore = createTableStore({
 
 // Every expense store in use, so a write can update all of them.
 export const allExpenseStores = () =>
-  [...expensesSince.all(), ...expensesBefore.all(), expenseUsageStore, shopUsageStore, tripExpenseStore].filter((s) => s.isStarted())
+  [...expensesSince.all(), ...expensesBefore.all(), ...accountExpenses.all(), expenseUsageStore, shopUsageStore, tripExpenseStore].filter((s) => s.isStarted())
 
 export const recipeStore = createTableStore({
   name: 'recipes',

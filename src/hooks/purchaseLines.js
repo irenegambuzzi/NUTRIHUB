@@ -3,6 +3,7 @@ import { must } from '../lib/db'
 import { correctedLine, round2 } from '../lib/discounts'
 import { unitPriceFromTotal } from '../lib/pricing'
 import { allExpenseStores, groceryStore, tripItemStore, tripStore } from '../lib/stores'
+import { withAmount } from '../lib/accounts'
 
 // An expense's amount corrected after it was saved (plan 9S, K266): in
 // "Edit expense" and in Receipts, "Check prices", by this one function. When
@@ -25,8 +26,11 @@ async function step(onFail, table, id, patch, before) {
 // (with `pack`, its HOME item, for unit conversions): its price follows.
 // Runs inside inSteps (`onFail`): all of it is saved or nothing is.
 // → what to show on this device once everything is saved.
-export async function saveCorrectedExpense(onFail, { expense, patch, card = null, pack = null }) {
-  const { amount } = patch
+// An expense paid from several accounts (plan 9U, K340) and no accounts in
+// `patch`: the difference goes to its biggest part.
+export async function saveCorrectedExpense(onFail, { expense, patch: typed, card = null, pack = null }) {
+  const { amount } = typed
+  const patch = expense.account_parts && !('account_parts' in typed) ? { ...typed, ...withAmount(expense, amount) } : typed
   const tripId = expense.trip_id ?? null
   // Read before anything is written. An expense merged into a purchase has
   // no line: only the total counts it.

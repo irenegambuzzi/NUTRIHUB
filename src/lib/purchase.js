@@ -256,7 +256,9 @@ export function purchasePricing(items, totalOf, discounts = {}, coupon = null) {
 // Name lines (plan 9N) repeat the card's grocery_item_id and send what is
 // theirs alone (nameKeys); a card of one line under its own word sends what
 // it always sent.
-export function confirmationPayload({ id, date, at, lines, answers, totalOf, expenseCategoryFor, photoIds = [], shopId = null, paidBy = null, pricing = null, partsByItem = null }) {
+// `paidFrom` (plan 9U): { lines: the account columns per line, payments }, or
+// null while the screen shows no account.
+export function confirmationPayload({ id, date, at, lines, answers, totalOf, expenseCategoryFor, photoIds = [], shopId = null, paidBy = null, pricing = null, partsByItem = null, paidFrom = null }) {
   const several = new Set(lines.map((l) => l.item.cardId).filter(Boolean))
   return {
     ...(pricing ? couponFields(pricing.priced) : {}),
@@ -266,7 +268,8 @@ export function confirmationPayload({ id, date, at, lines, answers, totalOf, exp
     photo_ids: photoIds,
     shop_id: shopId || null,
     paid_by: paidBy || null,
-    items: lines.map(({ item, target, durable, add, expired, pack, stockUnit, naming }) => {
+    ...(paidFrom?.payments ? { payments: paidFrom.payments } : {}),
+    items: lines.map(({ item, target, durable, add, expired, pack, stockUnit, naming }, index) => {
       const answer = answers[item.id] ?? {}
       const priced = pricing?.byItem.get(item.id) ?? null
       const row = {
@@ -274,6 +277,7 @@ export function confirmationPayload({ id, date, at, lines, answers, totalOf, exp
         line_total: priced && Number.isFinite(priced.paid) ? priced.paid : (totalOf(item) ?? 0),
         ...(priced ? lineDiscountFields(priced) : {}),
         ...partFields(partsByItem?.get(item.id)),
+        ...paidFrom?.lines[index],
         // The card's chosen payer: "Confirm purchase" never gets here
         // without one (plan 9P K217), so no default of the app's.
         payer: item.payer,

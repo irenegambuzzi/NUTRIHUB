@@ -6,6 +6,7 @@ import { deleteProblem, moveProblem } from '../lib/categoryEdit'
 import { DURABLE_EXPENSE_CATEGORY, TRIPS_CATEGORY_ID } from '../data/constants'
 import { round2 } from '../lib/discounts'
 import { saveCorrectedExpense } from './purchaseLines'
+import { accountReason } from './useAccounts'
 import { allExpenseStores, currentExpensesSince, expenseCategoryStore, expensesSince, groceryStore, orderStore, receiptPhotoStore, shopStore, tripItemStore, tripStore } from '../lib/stores'
 import { isMissingTable } from '../lib/tableStore'
 import { shopsAvailable } from '../lib/shops'
@@ -27,8 +28,10 @@ const shopField = (shopId) => (shopId !== undefined && shopsAvailable(shopStore.
 // meets a database without them says which update it needs; the form keeps
 // what was typed.
 const partsField = (parts) => (parts === undefined ? {} : parts ? partFields(parts) : noPartFields())
-const patchOf = ({ categoryId, amount, description, paidBy, expenseDate, shopId, parts }) => ({ category_id: categoryId, amount, description, paid_by: paidBy, expense_date: expenseDate, ...shopField(shopId), ...partsField(parts) })
-const partsMessage = (error) => (missingPartsColumn(error) ? PARTS_NOTICE : undefined)
+// `account` (plan 9U): the account columns, or {} / nothing while the form
+// shows no account (they are never sent then).
+const patchOf = ({ categoryId, amount, description, paidBy, expenseDate, shopId, parts, account }) => ({ category_id: categoryId, amount, description, paid_by: paidBy, expense_date: expenseDate, ...shopField(shopId), ...partsField(parts), ...account })
+const partsMessage = (error) => (missingPartsColumn(error) ? PARTS_NOTICE : accountReason(error))
 
 // The orders linked to these expenses ([] before supabase/019).
 async function ordersLinkedTo(expenseIds) {
@@ -282,18 +285,18 @@ export function useExpenses(since = currentExpensesSince()) {
   const { categories, addCategory, renameCategory, moveCategory, deleteCategory } = useExpenseCategories()
 
   const addExpense = useCallback(
-    ({ categoryId, amount, description, paidBy, expenseDate, shopId }) =>
+    ({ categoryId, amount, description, paidBy, expenseDate, shopId, account }) =>
       attempt(
         async () => {
           const rows = must(
             await supabase
               .from('expenses')
-              .insert([{ category_id: categoryId, amount, description, paid_by: paidBy, expense_date: expenseDate, ...shopField(shopId) }])
+              .insert([{ category_id: categoryId, amount, description, paid_by: paidBy, expense_date: expenseDate, ...shopField(shopId), ...account }])
               .select()
           )
           allExpenseStores().forEach((s) => s.upsertLocal(rows))
         },
-        { retry: false }
+        { retry: false, messageOf: accountReason }
       ),
     []
   )
@@ -305,11 +308,12 @@ export function useExpenses(since = currentExpensesSince()) {
   // anything else changed leaves the purchase and its lines alone. What the
   // amount was is read now, never taken from the form.
   const updateExpense = useCallback(
-    (id, { categoryId, amount, description, paidBy, expenseDate, shopId, parts }) =>
+    (id, values) =>
       attempt(
         () =>
           inSteps(async (onFail) => {
-            const patch = patchOf({ categoryId, amount, description, paidBy, expenseDate, shopId, parts })
+            const patch = patchOf(values)
+            const { amount } = values
             const expense = must(await supabase.from('expenses').select('*').eq('id', id).maybeSingle())
             if (expense?.trip_id && round2(Number(expense.amount)) !== round2(amount)) {
               const show = await saveCorrectedExpense(onFail, { expense, patch: { ...patch, amount: round2(amount) } })
@@ -330,7 +334,7 @@ export function useExpenses(since = currentExpensesSince()) {
 
 // Only what the form really changed ('' is the same as no name), so nothing
 // else of the expense is written.
-const changedOnly = (row, patch) => Object.fromEntries(Object.entries(patch).filter(([key, value]) => (row[key] ?? '') !== (value ?? '') && !(key === 'amount' && Number(row.amount) === round2(Number(value)))))
+const changedOnly = (row, patch) => Object.fromEntries(Object.entries(patch).filter(([key, value]) => (key === 'account_parts' ? JSON.stringify(row[key] ?? null) !== JSON.stringify(value ?? null) : (row[key] ?? '') !== (value ?? '') && !(key === 'amount' && Number(row.amount) === round2(Number(value))))))
 
 // "Edit expense" with receipt photos on a single expense (plan 9T, K323): a
 // photo belongs to a purchase, so the expense becomes a MONEY purchase of one
@@ -448,11 +452,11 @@ export async function setExpensesShop(ids, shopId) {
 // `afterFailure`: Save failed before in this form, maybe as a purchase (with
 // a photo removed since) that was saved after all: undone first, so nothing
 // is there twice (the database does nothing when there is no such purchase).
-export async function addExpenseOnce({ id, categoryId, amount, description, paidBy, expenseDate, shopId, parts, afterFailure = false }) {
+export async function addExpenseOnce({ id, categoryId, amount, description, paidBy, expenseDate, shopId, parts, account, afterFailure = false }) {
   const result = await attempt(
     async () => {
       if (afterFailure) await removePurchase(id, async () => must(await supabase.rpc('reopen_shopping_trip', { trip_id: id })))
-      const row = { id, category_id: categoryId, amount, description, paid_by: paidBy, expense_date: expenseDate, ...shopField(shopId), ...(parts ? partFields(parts) : {}) }
+      const row = { id, category_id: categoryId, amount, description, paid_by: paidBy, expense_date: expenseDate, ...shopField(shopId), ...(parts ? partFields(parts) : {}), ...account }
       const rows = must(await supabase.from('expenses').upsert([row], { onConflict: 'id', ignoreDuplicates: true }).select())
       allExpenseStores().forEach((s) => s.upsertLocal(rows))
     },

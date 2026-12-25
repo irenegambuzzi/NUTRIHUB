@@ -108,6 +108,6 @@ export function transferRow({ kind, from, to, amountText, date, note }) {
   }
 }
 
-// The toast after a save.
-export const savedMessage = (row) =>
-  isStartingBalance(row) ? `Starting balance saved · ${labelOf(row.to_code)} · ${euro(row.amount)}` : `Transfer saved · ${transferText(row)} · ${euro(row.amount)}`
+// The toast after a save (`text`: between two accounts, plan 9U, their names).
+export const savedMessage = (row, text = transferText(row)) =>
+  isStartingBalance(row) ? `Starting balance saved · ${labelOf(row.to_code)} · ${euro(row.amount)}` : `Transfer saved · ${text} · ${euro(row.amount)}`

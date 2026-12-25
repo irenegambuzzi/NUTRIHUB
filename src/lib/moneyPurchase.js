@@ -357,8 +357,11 @@ const paidOf = (line) => {
 // Receipt photos are never sent: their rows are made after it is saved (plan 9T,
 // K320). The HOME category is only sent for a line that goes into HOME (plan 9S
 // K274).
-export function moneyPurchasePayload({ id, date, at, shopId = null, paidBy, lines, budgetFor, entryOf = () => null, priced = null, lineParts = null }) {
+// `paidFrom` (plan 9U): { lines: the account columns per line, payments }, or
+// null while the form shows no account.
+export function moneyPurchasePayload({ id, date, at, shopId = null, paidBy, lines, budgetFor, entryOf = () => null, priced = null, lineParts = null, paidFrom = null }) {
   return {
+    ...(paidFrom?.payments ? { payments: paidFrom.payments } : {}),
     ...(priced ? couponFields(priced) : {}),
     id,
     trip_date: date,
@@ -373,6 +376,7 @@ export function moneyPurchasePayload({ id, date, at, shopId = null, paidBy, line
       const item = {
         ...(line.priced ? lineDiscountFields(line.priced) : {}),
         ...partFields(lineParts?.[index]),
+        ...paidFrom?.lines[index],
         name: row.name.trim(),
         category_id: (line.home && row.categoryId) || null,
         subcategory_id: (line.home && row.subcategoryId) || null,

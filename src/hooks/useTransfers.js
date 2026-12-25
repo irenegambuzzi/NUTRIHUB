@@ -6,6 +6,8 @@ import { showToast } from '../lib/feedback'
 import { isMissingTable } from '../lib/tableStore'
 import { transferStore } from '../lib/stores'
 import { TRANSFERS_NOTICE, savedMessage } from '../lib/transfers'
+import { accountTransferText } from '../lib/accounts'
+import { accountReason, accountsNow } from './useAccounts'
 
 // Whether the database has the transfers table (supabase/033): true (read,
 // it is there) / false (missing) / null (not known yet: not read, offline,
@@ -47,7 +49,8 @@ export const useTransfersReady = () => useTransfers().ready
 
 // A save that meets a database without the table says so (the form keeps
 // what was typed).
-const messageOf = (error) => (isMissingTable(error) ? TRANSFERS_NOTICE : undefined)
+// (or, with accounts, why the database refused it).
+const messageOf = (error) => (isMissingTable(error) ? TRANSFERS_NOTICE : accountReason(error))
 const refresh = () => transferStore.refresh()
 
 const removeRow = async (id) => {
@@ -64,7 +67,7 @@ export function addTransfer(id, row) {
       const saved = must(await supabase.from('transfers').upsert([{ id, ...row }]).select())
       transferStore.upsertLocal(saved)
       showToast({
-        message: savedMessage(saved[0] ?? { id, ...row }),
+        message: savedMessage(saved[0] ?? { id, ...row }, row.to_account ? accountTransferText(saved[0] ?? row, accountsNow()) : undefined),
         action: { label: 'Undo', onClick: () => attempt(() => removeRow(id), { onFail: refresh }) },
       })
       return saved[0]
@@ -82,7 +85,7 @@ export function updateTransfer(before, row) {
     if (toast) showToast({ message: 'Transfer changed', action: { label: 'Undo', onClick: () => attempt(() => put(oldValues, false), { onFail: refresh }) } })
     return saved[0]
   }
-  const oldValues = { transfer_date: before.transfer_date, from_code: before.from_code ?? null, to_code: before.to_code, amount: before.amount, note: before.note ?? null }
+  const oldValues = { transfer_date: before.transfer_date, from_code: before.from_code ?? null, to_code: before.to_code, amount: before.amount, note: before.note ?? null, ...('from_account' in before ? { from_account: before.from_account ?? null, to_account: before.to_account ?? null } : {}) }
   return attempt(() => put(row, true), { messageOf, onFail: refresh })
 }
 

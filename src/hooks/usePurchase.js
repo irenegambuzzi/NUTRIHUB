@@ -16,9 +16,16 @@ import { splitPurchase } from './useMerge'
 import { dropFiles, photoRows, photosText, putPhotosOn, removePurchase } from './purchasePhotos'
 import { cardIdOfLine, cardsOfPurchase, draftOfPurchase, keptText, newestInCart, retypeText } from '../lib/confirmDraft'
 import { confirmDraft } from '../lib/draftSync'
+import { hasAccountsOn } from '../lib/accounts'
+import { accountReason, accountsNow } from './useAccounts'
 
 // Every list that a confirmation or reopen changes, reloaded afterwards.
 const reloadAll = () => refreshStartedStores()
+
+// Saves a purchase (plan 9U): with accounts on its day by the function that
+// also writes which account paid each line (supabase/035), else exactly as
+// before.
+const confirmRpc = (payload) => supabase.rpc(hasAccountsOn(accountsNow(), payload.trip_date) ? 'confirm_purchase_accounts' : 'confirm_shopping_trip', { payload })
 
 // The budget category for each line, from its item category (see
 // lib/budgetMap.js): with no mapping chosen, Groceries, or the matching
@@ -255,9 +262,9 @@ export async function recordMoneyPurchase({ payload, restocked = [], afterFailur
   const result = await attempt(
     async () => {
       if (afterFailure) must(await supabase.from('expenses').delete().eq('id', payload.id).is('trip_id', null))
-      return must(await supabase.rpc('confirm_shopping_trip', { payload }))
+      return must(await confirmRpc(payload))
     },
-    { retry: false, onFail: reloadAll }
+    { retry: false, onFail: reloadAll, messageOf: accountReason }
   )
   if (result.error) return result
   const count = payload.items.length
@@ -301,12 +308,13 @@ async function saveCategories(lines, cart) {
 // the purchase, on the trip and its expenses; before it, the store is put
 // on the expenses once the purchase is saved.
 // `partsByItem`: each person's part of the Shared lines (plan 9K), or null.
+// `paidFrom`: which account paid each line (plan 9U), or null.
 // `shownIds` (the confirm screen: every card it shows): the database cart
 // is checked first (K214). Cards there that the screen didn't show → they
 // are put on the list, `unseen` returns them and nothing is sent. The check
 // can't be made (offline, a failed read) → nothing is sent, with the usual
 // messages; Retry runs `again` (pressing Confirm again).
-export async function confirmCart({ id, date, lines, answers, totalOf, photoIds, patches = [], shopId = null, paidBy = null, pricing = null, partsByItem = null, shownIds = null, again = null }) {
+export async function confirmCart({ id, date, lines, answers, totalOf, photoIds, patches = [], shopId = null, paidBy = null, pricing = null, partsByItem = null, paidFrom = null, shownIds = null, again = null }) {
   let cart = []
   if (shownIds) {
     if (isOffline()) {
@@ -332,10 +340,10 @@ export async function confirmCart({ id, date, lines, answers, totalOf, photoIds,
       }
       const categories = await expenseCategories(lines)
       flowReady = categories.flowReady
-      const payload = confirmationPayload({ id, date, at: new Date().toISOString(), lines, answers, totalOf, expenseCategoryFor: categories.expenseCategoryFor, photoIds, shopId, paidBy, pricing, partsByItem })
-      return must(await supabase.rpc('confirm_shopping_trip', { payload }))
+      const payload = confirmationPayload({ id, date, at: new Date().toISOString(), lines, answers, totalOf, expenseCategoryFor: categories.expenseCategoryFor, photoIds, shopId, paidBy, pricing, partsByItem, paidFrom })
+      return must(await confirmRpc(payload))
     },
-    { retry: false, onFail: reloadAll }
+    { retry: false, onFail: reloadAll, messageOf: accountReason }
   )
   if (result.error) return result
   // Undo is offered the moment the purchase is saved — never held up by

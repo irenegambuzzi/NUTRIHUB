@@ -27,7 +27,8 @@ const showExpenses = (rows) => rows.length && allExpenseStores().forEach((s) => 
 // (supabase/021), and only sent then. `packSize`: how many of the HOME
 // item's stock units are in 1 package of this order (plan 9H; null = not
 // typed yet; undefined = the form has no pack field: the column is left
-// alone).
+// alone). `accountId` (plan 9U): the account it was paid from (null: none,
+// before accounts start; undefined = no accounts yet: left alone).
 export function orderRowFrom(values) {
   return {
     item_name: values.itemName.trim(),
@@ -47,6 +48,7 @@ export function orderRowFrom(values) {
       : {}),
     ...(values.quantity !== undefined ? { quantity: Number(values.quantity) > 0 ? Number(values.quantity) : null, unit: values.unit || null } : {}),
     ...(values.packSize !== undefined ? { pack_size: Number(values.packSize) > 0 ? Number(values.packSize) : null } : {}),
+    ...(values.accountId !== undefined ? { account_id: values.accountId || null } : {}),
   }
 }
 
@@ -167,13 +169,13 @@ export function editOrder(order, values) {
 }
 
 // An order in an order group (plan 9I) is edited like any other, except
-// that its store, order date and payer belong to the group (K7: changed
-// there, for all its orders), and its price goes through the group: when
+// that its store, order date, payer and account belong to the group (K7:
+// changed there, for all its orders), and its price goes through the group: when
 // what it costs before the group discount changes (its price or its own
 // discount, K3), the group's discount is spread again over all its orders,
 // in the same step as their prices and expenses (save_order_group).
 function editGroupMember(order, values) {
-  const { shop_id: _shop, order_date: _date, paid_by: _payer, price: _price, ...row } = orderRowFrom(values)
+  const { shop_id: _shop, order_date: _date, paid_by: _payer, account_id: _account, price: _price, ...row } = orderRowFrom(values)
   const base = Math.round(Number(values.price) * 100) / 100
   const patch = order.expense_id ? expensePatchForOrder(order, { ...order, ...row }, shopsAvailable(shopStore.getSnapshot())) : {}
   return attempt(

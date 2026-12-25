@@ -8,6 +8,7 @@
 // them again (save_order_group).
 
 import { PAID_BY_OPTIONS } from '../data/constants'
+import { accountName, accountOf } from './accounts'
 import { spreadCoupon } from './discounts'
 import { orderBase, orderPriceNote } from './orders'
 import { parseLocalDate } from './week'
@@ -133,13 +134,28 @@ export function undoGroupPayload({ id, groupBefore, before, now }) {
 // Where a group is: the store, order date and payer of its orders.
 export const placeOf = (order) => ({ shop_id: order.shop_id ?? null, order_date: order.order_date, paid_by: order.paid_by })
 
+// The account an order was paid from (plan 9U, K335): its own, or the main
+// account of its payer when it has none; null before accounts start.
+export const orderAccount = (order, accounts = []) => accountOf({ day: order.order_date, payer: order.paid_by, account_id: order.account_id ?? null }, accounts).account_id
+
+// The `accounts` of save_order_group_accounts: every order of the group and
+// its expense on one account from now on (null before accounts start).
+// `expenseAccounts`: expense id → the account it has now in the database.
+export const accountEntries = (members, { place, accountId = null }, accounts, expenseAccounts) => {
+  const next = accountOf({ day: place.order_date, payer: place.paid_by, account_id: accountId }, accounts).account_id
+  return members.map((o) => ({ order_id: o.id, was: o.account_id ?? null, account_id: next, expense_was: expenseAccounts.get(o.expense_id) ?? null, expense_account_id: next }))
+}
+// The Undo: the old accounts back, order by order.
+export const undoAccountEntries = (entries) => entries.map((e) => ({ order_id: e.order_id, was: e.account_id, account_id: e.was, expense_was: e.expense_account_id, expense_account_id: e.expense_was }))
+
 // The groups and single orders a new order could join (K2): the same
-// store, order date and payer — a group once, a single order (not in a
-// group, any status) on its own. No store → none. Oldest first.
+// store, order date, payer and account — a group once, a single order (not
+// in a group, any status) on its own. No store → none. Oldest first.
 //   → [{ key, groupId, orders }]   (groupId null for a single order)
-export function joinCandidates(orders, { shopId, orderDate, paidBy }, exceptId = null) {
+export function joinCandidates(orders, { shopId, orderDate, paidBy, accountId = null }, exceptId = null, accounts = []) {
   if (!shopId || !orderDate || !paidBy) return []
-  const same = orders.filter((o) => o.id !== exceptId && o.shop_id === shopId && o.order_date === orderDate && o.paid_by === paidBy).sort(savedOrder)
+  const account = orderAccount({ order_date: orderDate, paid_by: paidBy, account_id: accountId }, accounts)
+  const same = orders.filter((o) => o.id !== exceptId && o.shop_id === shopId && o.order_date === orderDate && o.paid_by === paidBy && orderAccount(o, accounts) === account).sort(savedOrder)
   const out = []
   const seen = new Set()
   for (const o of same) {
@@ -173,7 +189,7 @@ export const respreadNote = (count) => `The order discount will be spread again 
 // Each such group is offered beside it ("Add to …"); nothing is chosen for
 // the user. When one of a group's own orders is ticked, the others can
 // only be added to that group. Every status counts.
-export function groupingPlan(selected, orders, shopName = () => null) {
+export function groupingPlan(selected, orders, shopName = () => null, accounts = []) {
   if (selected.length === 0) return { problem: 'Tick at least two orders to group them as one order.' }
   const noStore = selected.find((o) => !o.shop_id)
   if (noStore) return { problem: `"${noStore.item_name}" has no store. Set the store on the order first.` }
@@ -183,6 +199,8 @@ export function groupingPlan(selected, orders, shopName = () => null) {
   if (dates.length > 1) return { problem: `Only orders of the same order date can be one order — these are on ${dates.map((d) => parseLocalDate(d).toLocaleDateString('en-GB')).join(', ')}.` }
   const payers = [...new Set(selected.map((o) => o.paid_by))]
   if (payers.length > 1) return { problem: `Only orders paid by the same person can be one order — these are paid by ${payers.map(payerLabel).join(' and ')}.` }
+  const paidFrom = [...new Set(selected.map((o) => orderAccount(o, accounts)))]
+  if (paidFrom.length > 1) return { problem: `Only orders paid from the same account can be one order — these are paid from ${paidFrom.map((id) => (id ? accountName(accounts, id) : 'no account')).join(' and ')}.` }
   const groupIds = [...new Set(selected.map((o) => o.group_id).filter(Boolean))]
   if (groupIds.length > 1) {
     const other = selected.find((o) => o.group_id === groupIds[1])
@@ -194,7 +212,7 @@ export function groupingPlan(selected, orders, shopName = () => null) {
     return { newGroup: false, targets: [{ groupId: groupIds[0], members: groupMembers(groupIds[0], orders) }], singles }
   }
   const [{ shop_id: shopId, order_date: orderDate, paid_by: paidBy }] = singles
-  const targets = joinCandidates(orders, { shopId, orderDate, paidBy })
+  const targets = joinCandidates(orders, { shopId, orderDate, paidBy, accountId: paidFrom[0] }, null, accounts)
     .filter((c) => c.groupId)
     .map((c) => ({ groupId: c.groupId, members: c.orders }))
   const newGroup = singles.length >= 2

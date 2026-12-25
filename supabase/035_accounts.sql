@@ -678,7 +678,7 @@ begin
   where (o.account_id is distinct from x.was and o.account_id is distinct from x.account_id)
      or (e.id is not null and e.account_id is distinct from x.expense_was and e.account_id is distinct from x.expense_account_id);
   if v_bad is not null then
-    raise exception '% changed meanwhile (on the other phone?) — open Orders again. Nothing was changed.', v_bad;
+    raise exception '% changed meanwhile (on another device?) — open Orders again. Nothing was changed.', v_bad;
   end if;
 
   -- An expense whose day moves with the group gets the day and the account

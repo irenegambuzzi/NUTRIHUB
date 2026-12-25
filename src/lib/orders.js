@@ -149,7 +149,8 @@ export function normalizeUrl(text) {
 }
 
 // The expense an order creates when it is placed (the money is spent when
-// ordering): its order date, price, category, payer and store.
+// ordering): its order date, price, category, payer and store, and the
+// order's account (plan 9U; none: the database takes the payer's main one).
 export function expenseRowForOrder(order, shopsAvailable = true) {
   return {
     category_id: order.category_id ?? null,
@@ -158,11 +159,12 @@ export function expenseRowForOrder(order, shopsAvailable = true) {
     paid_by: order.paid_by,
     expense_date: order.order_date,
     ...(shopsAvailable ? { shop_id: order.shop_id ?? null } : {}),
+    ...(order.account_id ? { account_id: order.account_id } : {}),
   }
 }
 
 // Which fields of the linked expense an edit of the order changes: only
-// those the order's price, date, category, payer or store changed, so an
+// those the order's price, date, category, payer, account or store changed, so an
 // expense edited on its own isn't overwritten by an unrelated edit.
 // `before` and `after` are order rows.
 export function expensePatchForOrder(before, after, shopsAvailable = true) {
@@ -172,6 +174,7 @@ export function expensePatchForOrder(before, after, shopsAvailable = true) {
   if ((before.category_id ?? null) !== (after.category_id ?? null)) patch.category_id = after.category_id ?? null
   if (before.paid_by !== after.paid_by) patch.paid_by = after.paid_by
   if (shopsAvailable && (before.shop_id ?? null) !== (after.shop_id ?? null)) patch.shop_id = after.shop_id ?? null
+  if ((before.account_id ?? null) !== (after.account_id ?? null)) patch.account_id = after.account_id ?? null
   return patch
 }
 
