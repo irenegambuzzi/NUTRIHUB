@@ -96,6 +96,13 @@ export function withAccounts(state, payments, receipt, accounts) {
   return { ...state, expenses: state.expenses.map((e) => ({ ...e, ...accountOf({ ...paid.get(e.id), day: e.expense_date, payer: e.paid_by }, accounts) })) }
 }
 
+// The expenses by their line on the receipt; merged ones (no line) last.
+export function receiptOrder(expenses, lines = []) {
+  const place = new Map(lines.map((l) => [l.expense_id, l.position]))
+  const at = (e) => place.get(e.id) ?? Infinity
+  return [...expenses].sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)) || String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')) || String(a.id).localeCompare(String(b.id)))
+}
+
 export const payerOfAll = (expenses) => startPayer(expenses, expenses.map((e) => ({ value: e.paid_by }))) || MIXED
 
 // The account field of the panel starts on what paid the purchase now (the

@@ -6,7 +6,8 @@ import { deleteProblem, moveProblem } from '../lib/categoryEdit'
 import { DURABLE_EXPENSE_CATEGORY, TRIPS_CATEGORY_ID } from '../data/constants'
 import { round2 } from '../lib/discounts'
 import { saveCorrectedExpense } from './purchaseLines'
-import { accountReason } from './useAccounts'
+import { accountReason, accountsNow } from './useAccounts'
+import { differenceText, paymentsOf, withAmount } from '../lib/accounts'
 import { allExpenseStores, currentExpensesSince, expenseCategoryStore, expensesSince, groceryStore, orderStore, receiptPhotoStore, shopStore, tripItemStore, tripStore } from '../lib/stores'
 import { isMissingTable } from '../lib/tableStore'
 import { shopsAvailable } from '../lib/shops'
@@ -402,17 +403,27 @@ async function convertExpense(id, values, tripId, photos) {
 // and, if the grocery entry it came from is still on the list, that entry's
 // unit price too (its normal price, before discounts). `pack` is the entry's
 // pantry item, for unit conversions. All are saved together, or none
-// (hooks/purchaseLines.js, the same as "Edit expense").
-export function setReceiptLineAmount(expense, amount, groceryItem = null, pack = null) {
-  return attempt(
+// (hooks/purchaseLines.js, the same as "Edit expense"). Paid from several
+// accounts (plan 9U, K340): a toast says which one took the difference.
+export async function setReceiptLineAmount(expense, amount, groceryItem = null, pack = null) {
+  let now = expense
+  const result = await attempt(
     () =>
       inSteps(async (onFail) => {
-        const now = expense.trip_id ? must(await supabase.from('expenses').select('*').eq('id', expense.id).maybeSingle()) ?? expense : expense
+        now = expense.trip_id ? must(await supabase.from('expenses').select('*').eq('id', expense.id).maybeSingle()) ?? expense : expense
         const show = await saveCorrectedExpense(onFail, { expense: now, patch: { amount }, card: groceryItem, pack })
         show()
       }),
     { retry: false, onFail: refreshPurchases }
   )
+  const accounts = accountsNow()
+  if (!result.error && accounts.length && now.trip_id && (now.account_id || now.account_parts)) {
+    // Only told: the price is saved already, whatever this answers.
+    const { data } = await supabase.from('expenses').select('id, amount, account_id, account_parts').eq('trip_id', now.trip_id)
+    const message = data && paymentsOf(data).length > 1 ? differenceText(now, { ...now, amount, ...withAmount(now, amount) }, accounts) : ''
+    if (message) showToast({ message })
+  }
+  return result
 }
 
 

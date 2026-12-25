@@ -476,7 +476,7 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
   const [clears, setClears] = useState(0)
   const hasDraft = Boolean(typed.trip.date || typed.trip.shop || typed.trip.coupon || typed.trip.account || photoIds.length) || cards.some(({ id }) => hasFields(draftOf(id)))
   const clearDraft = async () => {
-    const ok = await confirmDialog({ title: 'Clear this draft?', message: CLEAR_TEXT, confirmLabel: 'Clear draft' })
+    const ok = await confirmDialog({ title: 'Clear this draft?', message: account.now.shown ? CLEAR_TEXT.map((t) => t.replace(' and coupon ', ', coupon and payments ')) : CLEAR_TEXT, confirmLabel: 'Clear draft' })
     if (!ok) return
     draft.clear(cards.map((item) => item.id))
     setClears((n) => n + 1)

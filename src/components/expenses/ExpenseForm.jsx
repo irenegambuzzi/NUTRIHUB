@@ -21,7 +21,7 @@ import { checkExpenseParts, refuseUnknownParts } from '../../hooks/useExpensePar
 import { AccountField } from './AccountField'
 import { useAccountChoice, usePayerOn } from '../../hooks/useAccountChoice'
 import { choiceOf, savedAccount } from '../../lib/accountChoice'
-import { accountName, changedAccount, euroText, paymentsOf, piecesOf, toCents, withAmount } from '../../lib/accounts'
+import { differenceText, paymentsOf, piecesOf, toCents, withAmount } from '../../lib/accounts'
 
 // The expense fields, for adding an expense by hand or editing one
 // (`initial`), plus the category manager they open. onSubmit resolves to
@@ -98,7 +98,7 @@ export function ExpenseForm({
   const amountValue = Math.round(parseDecimal(amount) * 100) / 100
   const corrected = piecesOf(initial).length ? { ...initial, amount: amountValue || initial.amount, ...withAmount(initial, amountValue || initial.amount) } : null
   const account = useAccountChoice({ start: corrected && choiceOf(corrected, initial.paid_by), day: expenseDate, payer, totalCents: toCents(amountValue), entry: initial })
-  const difference = corrected && !account.touched && payer === initial.paid_by && paymentsOf(purchaseExpenses).length > 1 ? toCents(corrected.amount) - toCents(initial.amount) : 0
+  const difference = corrected && !account.touched && payer === initial.paid_by && paymentsOf(purchaseExpenses).length > 1 ? differenceText(initial, corrected, account.accounts) : ''
   const splitCheck = splitOn ? checkSplit(split, amountValue, { required: !(initial?.paid_by === SHARED && !keptParts) }) : null
 
   const choosePayer = (value) => {
@@ -203,9 +203,9 @@ export function ExpenseForm({
             <PayerSelect value={payer} onChange={(v) => { choosePayer(v); setDateError('') }} options={options} label="Paid by" />
           </div>
           <AccountField choice={account} several={!ofOrder} showProblem={triedParts} />
-          {difference !== 0 && account.now.shown && (
+          {difference && account.now.shown && (
             <p className="text-[11px] text-amber-300">
-              This purchase was paid from several accounts: {euroText(Math.abs(difference))} {difference > 0 ? 'more' : 'less'} from {accountName(account.accounts, changedAccount(initial, corrected))}. To put it on another account: Change purchase ▾ → From account.
+              {difference}
             </p>
           )}
           {splitOn && (

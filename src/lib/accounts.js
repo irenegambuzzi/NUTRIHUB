@@ -162,6 +162,15 @@ export function changedAccount(before, after) {
   return moved.filter((m) => m.cents).sort((a, b) => Math.abs(b.cents) - Math.abs(a.cents))[0]?.account_id ?? null
 }
 
+// An expense of a purchase paid from several accounts gets another amount
+// (K340): which account took the difference, and where to put it right.
+// '' when nothing moved.
+export function differenceText(before, after, accounts) {
+  const cents = toCents(after.amount) - toCents(before.amount)
+  if (!cents) return ''
+  return `This purchase was paid from several accounts: ${euroText(Math.abs(cents))} ${cents > 0 ? 'more' : 'less'} from ${accountName(accounts, changedAccount(before, after))}. To put it on another account: Change purchase ▾ → From account.`
+}
+
 // ── Payments typed in a form ("+ Add payment") ────────────────────
 // payments: [{ account_id, text }]; the total is the receipt's, in cents.
 

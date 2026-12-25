@@ -4,7 +4,7 @@ import { isOffline } from '../lib/connection'
 import { showToast, toastSaveError } from '../lib/feedback'
 import { refreshStartedStores } from '../lib/tableStore'
 import { allExpenseStores, groceryStore, receiptPhotoStore, tripStore } from '../lib/stores'
-import { CHANGED_MEANWHILE, purchaseState, refusalText, refusedByDatabase, undoPayload } from '../lib/changePurchase'
+import { CHANGED_MEANWHILE, purchaseState, receiptOrder, refusalText, refusedByDatabase, undoPayload } from '../lib/changePurchase'
 import { PART_COLUMNS } from '../lib/sharedParts'
 import { accountsNow } from './useAccounts'
 
@@ -33,13 +33,6 @@ export async function readWithReceipt(tripId) {
   const accounts = accountsNow()
   const lines = accounts.length ? must(await supabase.from('shopping_trip_items').select('expense_id, position').eq('trip_id', tripId)) : []
   return { state: purchaseState({ trip, expenses, photos, cards, accounts }), receipt: receiptOrder(expenses, lines) }
-}
-
-// The expenses by their line on the receipt; merged ones (no line) last.
-export function receiptOrder(expenses, lines = []) {
-  const place = new Map(lines.map((l) => [l.expense_id, l.position]))
-  const at = (e) => place.get(e.id) ?? Infinity
-  return [...expenses].sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)) || String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')) || String(a.id).localeCompare(String(b.id)))
 }
 
 // What was written, shown on this device at once (every list that has
