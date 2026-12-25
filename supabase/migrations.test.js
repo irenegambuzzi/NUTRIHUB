@@ -3490,9 +3490,9 @@ describe('9J: "It arrived!" through arrive_order / unarrive_order as they are (n
     }
   }, 120000)
 
-  it('no SQL file after 028 touches them (029, 030, 032, 033 and 034 never do; 031 replaces unarrive_order, tested in its own block, and never arrive_order), and here arrive_order / unarrive_order are still the ones of 021', async () => {
+  it('no SQL file after 028 touches them (029, 030, 032, 033, 034 and 035 never do; 031 replaces unarrive_order, tested in its own block, and never arrive_order), and here arrive_order / unarrive_order are still the ones of 021', async () => {
     const later = fs.readdirSync(dir).filter((f) => /^\d{3}_.*\.sql$/.test(f) && f >= '029').sort()
-    expect(later).toEqual(['029_shared_parts.sql', '030_new_item_units.sql', '031_reopen_created_items.sql', '032_item_names.sql', '033_transfers.sql', '034_change_purchase.sql'])
+    expect(later).toEqual(['029_shared_parts.sql', '030_new_item_units.sql', '031_reopen_created_items.sql', '032_item_names.sql', '033_transfers.sql', '034_change_purchase.sql', '035_accounts.sql'])
     for (const f of later.filter((f) => f !== '031_reopen_created_items.sql')) expect(fs.readFileSync(path.join(dir, f), 'utf8')).not.toMatch(/arrive_order/)
     const v031 = fs.readFileSync(path.join(dir, '031_reopen_created_items.sql'), 'utf8').replace(/--.*$/gm, '')
     expect([...v031.matchAll(/create or replace function (\w+)/g)].map((m) => m[1])).toEqual(['reopen_shopping_trip', 'unarrive_order'])
@@ -8302,5 +8302,584 @@ describe('034: change_purchase — the date and the payer of a whole purchase in
     const notice = await hook.changePurchase(lib.changePayload(id, was, lib.withDate(was, '2026-11-08')), { message: 'x' })
     expect(notice.refusal).toBe(lib.CHANGE_PURCHASE_NOTICE)
     expect(lib.missingChangePurchase(notice.error)).toBe(true)
+  })
+})
+
+describe('035: accounts — which account the money left or arrived in (plan 9U)', () => {
+  const file = '035_accounts.sql'
+  const sql = fs.readFileSync(path.join(dir, file), 'utf8')
+  const STRANGER = '99999999-9999-9999-9999-999999999999'
+  const [P1, P2] = PEOPLE
+  const JOINT = 'joint'
+  const S = '2027-01-01'
+  const PARSERS = { 1082: (v) => v, 1700: Number }
+  let d
+  const CAT = {}
+  const A = {}
+  const uuid = () => crypto.randomUUID()
+  const rows = async (text, params) => (await d.query(text, params, { parsers: PARSERS })).rows
+  const row = async (text, params) => (await rows(text, params))[0]
+  async function as(db, role, userId, fn) {
+    await db.query(`select set_config('request.jwt.claim.sub', $1, false)`, [userId ?? ''])
+    await db.exec(`set role ${role}`)
+    try {
+      return await fn()
+    } finally {
+      await db.exec('reset role')
+    }
+  }
+  const member = (fn) => as(d, 'authenticated', MEMBER, fn)
+  const failure = async (fn) => {
+    try {
+      await fn()
+      return null
+    } catch (error) {
+      return error
+    }
+  }
+  const refused = async (fn) => (await failure(fn))?.message ?? null
+  const call = async (name, payload) => (await member(() => rows(`select to_jsonb(t) as r from ${name}(payload => $1::jsonb) t`, [JSON.stringify(payload)])))[0].r
+  async function databaseBefore(stopAt) {
+    const db = await newDatabase()
+    for (const f of fs.readdirSync(dir).filter((f) => /^0(1[5-9]|2\d|3[0-4])_.*\.sql$/.test(f) && !f.includes('ROLLBACK') && f < stopAt).sort()) await db.exec(fs.readFileSync(path.join(dir, f), 'utf8'))
+    return db
+  }
+  const run = async () => (await d.exec(sql)).at(-1).rows
+  const NEW_TABLES = ['money_accounts', 'account_entries', 'debt_settlements']
+  const NEW_FUNCTIONS = ['accounts_start', 'main_account_on', 'account_first_use', 'account_balance', 'expenses_set_account', 'income_set_account', 'transfers_set_account', 'transfers_keep_settlement', 'money_accounts_guard', 'account_entries_guard', 'confirm_purchase_accounts', 'save_order_group_accounts', 'change_purchase', 'set_main_account', 'fill_main_accounts', 'correction_to_expense', 'save_settlement']
+  const notNew = NEW_TABLES.map((t) => `'${t}'`).join(', ')
+  // Everything there was: the rows (without the new, empty columns), other
+  // functions, policies, grants, constraints but transfers_codes_ok.
+  const everythingElse = async () => ({
+    tables: await rows(`select c.relname as t, (xpath('/row/h/text()', query_to_xml(format('select md5(coalesce(string_agg((to_jsonb(x) - ''account_id'' - ''account_parts'' - ''from_account'' - ''to_account'')::text, ''|'' order by to_jsonb(x)->>''id'', x::text), '''')) as h from public.%I x%s', c.relname, case when c.relname = 'income_categories' then ' where x.name <> ''Refunds''' else '' end), false, true, '')))[1]::text as h
+      from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind = 'r' and c.relname not in (${notNew}) order by 1`),
+    columns: await rows(`select table_name, column_name, data_type, is_nullable, column_default from information_schema.columns where table_schema = 'public' and table_name not in (${notNew}) and column_name not in ('account_id', 'account_parts', 'from_account', 'to_account') order by 1, 2`),
+    constraints: await rows(`select conrelid::regclass::text as t, conname, pg_get_constraintdef(c.oid) as d from pg_constraint c join pg_namespace s on s.oid = c.connamespace where s.nspname = 'public' and conrelid::regclass::text not in (${notNew}) and conname not in ('transfers_codes_ok', 'transfers_accounts_ok', 'expenses_account_ok') and conname !~ 'account(_id)?_fkey$' order by 1, 2`),
+    functions: await rows(`select p.oid::regprocedure::text as f, md5(p.prosrc) as src, p.prosecdef, p.proconfig::text as cfg, p.proacl::text as acl from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public' and p.proname <> all($1) order by 1`, [NEW_FUNCTIONS]),
+    policies: await rows(`select tablename, policyname, cmd, roles::text, qual, with_check from pg_policies where tablename not in (${notNew}) order by 1, 2`),
+    grants: await rows(`select table_name, grantee, privilege_type from information_schema.role_table_grants where table_schema = 'public' and table_name not in (${notNew}) order by 1, 2, 3`),
+  })
+  let before
+
+  // Writes as the household.
+  const account = async (name, owner, extra = {}) => {
+    const r = { name, owner_code: owner, kind: 'bank', opening_date: S, opening_amount: 0, ...extra }
+    const keys = Object.keys(r)
+    return (await member(() => rows(`insert into money_accounts (${keys.join(', ')}) values (${keys.map((_, i) => `$${i + 1}`).join(', ')}) returning *`, Object.values(r))))[0]
+  }
+  const put = async (table, r) => {
+    const keys = Object.keys(r)
+    const value = (v) => (Array.isArray(v) || (v && typeof v === 'object') ? JSON.stringify(v) : v)
+    return (await member(() => rows(`insert into ${table} (${keys.join(', ')}) values (${keys.map((_, i) => `$${i + 1}`).join(', ')}) returning *`, Object.values(r).map(value))))[0]
+  }
+  const expense = (r) => put('expenses', { category_id: CAT.food, amount: 10, description: 'TEST 035', paid_by: P1, expense_date: '2027-01-10', ...r })
+  const patch = async (table, id, r) => {
+    const keys = Object.keys(r)
+    const value = (v) => (Array.isArray(v) ? JSON.stringify(v) : v)
+    return (await member(() => rows(`update ${table} set ${keys.map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1 returning *`, [id, ...Object.values(r).map(value)])))[0]
+  }
+  const parts = (...list) => list.map(([a, amount]) => ({ account_id: a.id, amount }))
+  const balance = async (a, until = null) => (await row('select account_balance($1, $2) as b', [a.id, until])).b
+  const wipe = async () => {
+    for (const t of ['debt_settlements', 'account_entries', 'orders', 'order_groups', 'shopping_trip_items', 'grocery_items', 'expenses', 'shopping_trips', 'income', 'transfers']) await d.exec(`delete from ${t}`)
+    await d.exec('alter table money_accounts disable trigger user; delete from money_accounts; alter table money_accounts enable trigger user')
+  }
+  // Bank A (main) and Wallet A of the first person, Bank B of the second, Joint bank, Vouchers.
+  const setUp = async () => {
+    await wipe()
+    A.bankA = await account('Bank A', P1, { opening_amount: 700 })
+    A.walletA = await account('Wallet A', P1, { kind: 'wallet', opening_amount: 7.5 })
+    A.bankB = await account('Bank B', P2, { opening_amount: 100 })
+    A.joint = await account('Joint bank', JOINT, { opening_amount: 250 })
+    A.vouchers = await account('Vouchers', JOINT, { kind: 'voucher', opening_amount: 80 })
+  }
+
+  beforeAll(async () => {
+    d = await databaseBefore('035')
+    CAT.food = (await row(`insert into expense_categories (name) values ('Groceries 035') returning id`)).id
+    await rows(`insert into expenses (category_id, amount, description, paid_by, expense_date) values ($1, 12.34, 'before', $2, '2026-12-01'), ($1, 5, 'after the start', $3, '2027-01-03')`, [CAT.food, P1, P2])
+    await rows(`insert into income (amount, income_date, received_by, source) values (1000, '2026-12-01', $1, 'TEST 035')`, [P1])
+    await rows(`insert into transfers (transfer_date, from_code, to_code, amount) values ('2026-12-01', null, $2, 55), ('2026-12-02', $1, $2, 300)`, [P1, JOINT])
+    before = await everythingElse()
+  }, 240000)
+
+  it('the file: one transaction, the guards, one row written ("Refunds"), the word list, ends with "-- End of 035"; confirm_shopping_trip is not copied', () => {
+    expect(sql.match(/^begin;$/gm)).toHaveLength(1)
+    expect(sql.match(/^commit;$/gm)).toHaveLength(1)
+    expect(sql.trimEnd().split('\n').pop()).toBe('-- End of 035')
+    for (const f of ['015_lock_to_household', '028_order_groups', '033_transfers', '034_change_purchase']) expect(sql).toContain(`raise exception 'Run ${f}.sql first.'`)
+    const code = sql.replace(/--.*$/gm, '')
+    expect([...code.matchAll(/create\s+(?:or\s+replace\s+)?function\s+(\w+)/gi)].map((m) => m[1]).sort()).toEqual([...NEW_FUNCTIONS].sort())
+    // Outside the functions: one insert (Refunds), no update, no delete, no drop but the policy and the check.
+    const outside = code.replace(/as \$\$[\s\S]*?\$\$;/g, ';')
+    expect(outside.match(/\binsert\s+into\s+\w+/gi)).toEqual(['insert into income_categories'])
+    expect(outside.match(/\bupdate\s+\w+\s+(\w+\s+)?set\b|\bdelete\s+from\b|\btruncate\b/gi)).toBeNull()
+    expect(code.match(/\bdrop\s+\w+/gi)).toEqual(['drop constraint', 'drop policy'])
+    expect(code.match(/\bdelete\s+from\s+\w+/gi)).toEqual(['delete from account_entries', 'delete from expenses'])
+    for (const word of ['drop     yes', 'delete   yes', 'truncate no', 'update   yes']) expect(sql).toContain(word)
+    // Neither the start nor a household name is written in it (the payer codes only name the part columns).
+    expect(sql).not.toMatch(/20\d\d-\d\d-\d\d/)
+    expect(sql).not.toMatch(/\bIrene\b|\bAkbar\b|\bZidane\b/)
+  })
+
+  it('before 034: refused with "Run 034_change_purchase.sql first.", nothing made', async () => {
+    const older = await databaseBefore('034')
+    expect(await refused(() => older.exec(sql))).toContain('Run 034_change_purchase.sql first.')
+    await older.exec('rollback')
+    expect((await older.query(`select to_regclass('public.money_accounts') as t`)).rows[0].t).toBeNull()
+  }, 240000)
+
+  it('run twice: 40 check rows, each "ok"; every row, other function, policy, grant and constraint as before; "Refunds" once', async () => {
+    for (const time of [1, 2]) {
+      const check = await run()
+      expect(check, `run ${time}`).toHaveLength(40)
+      expect(check.filter((r) => r.status !== 'ok')).toEqual([])
+      expect(await everythingElse()).toEqual(before)
+    }
+    expect(await row(`select count(*)::int as n from income_categories where name = 'Refunds' and parent_id is null and type = 'parent'`)).toEqual({ n: 1 })
+  }, 60000)
+
+  it('without accounts: every write as before — also with account columns sent —, a transfer to the same payer still refused', async () => {
+    const e = await expense({ expense_date: '2027-01-05', account_parts: [{ account_id: uuid(), amount: 1 }] })
+    expect(e).toMatchObject({ account_id: null, account_parts: null })
+    expect(await put('income', { amount: 3, income_date: '2027-01-05', received_by: P1 })).toMatchObject({ account_id: null })
+    expect(await put('transfers', { transfer_date: '2027-01-05', from_code: null, to_code: JOINT, amount: 9 })).toMatchObject({ from_account: null, to_account: null, from_code: null })
+    expect(await refused(() => put('transfers', { transfer_date: '2027-01-05', from_code: P1, to_code: P1, amount: 9 }))).toContain('transfers_codes_ok')
+  })
+
+  it('the household only: anon has no rights, a stranger sees and writes nothing, the functions answer 42501', async () => {
+    await setUp()
+    for (const t of NEW_TABLES) {
+      expect(await refused(() => as(d, 'anon', null, () => d.query(`select * from ${t}`)))).toMatch(/permission denied/)
+      expect((await as(d, 'authenticated', STRANGER, () => d.query(`select * from ${t}`))).rows).toEqual([])
+    }
+    expect(await refused(() => as(d, 'authenticated', STRANGER, () => d.query(`insert into money_accounts (name, owner_code, opening_date) values ('X', 'x', '2027-01-01')`)))).toMatch(/row-level security/)
+    const calls = ['confirm_purchase_accounts', 'save_order_group_accounts', 'change_purchase', 'correction_to_expense', 'save_settlement'].map((f) => `select ${f}('{}'::jsonb)`)
+    for (const text of [...calls, `select set_main_account('${uuid()}')`, 'select fill_main_accounts()']) {
+      expect((await failure(() => as(d, 'authenticated', STRANGER, () => d.query(text)))).code, text).toBe('42501')
+      expect(await refused(() => as(d, 'anon', null, () => d.query(text))), text).toMatch(/permission denied/)
+    }
+  })
+
+  describe('accounts', () => {
+    beforeEach(setUp)
+
+    it('the first of an owner is the main one; names once whatever the capitals; never owned by "shared"', async () => {
+      expect([A.bankA, A.walletA, A.bankB, A.joint, A.vouchers].map((a) => a.is_main)).toEqual([true, false, true, true, false])
+      expect(await refused(() => account(' bank a ', P2))).toContain('money_accounts_name_key')
+      expect(await refused(() => account('Shared one', 'shared'))).toContain('money_accounts_owner_ok')
+      expect(await refused(() => account('Odd', P1, { kind: 'safe' }))).toContain('money_accounts_kind_ok')
+    })
+
+    it('set_main_account: exactly one afterwards, twice the same; an archived one refused; entries keep their account', async () => {
+      const e = await expense({})
+      const set = (a) => member(() => rows('select * from set_main_account($1)', [a.id]))
+      expect((await set(A.walletA))[0]).toMatchObject({ id: A.walletA.id, is_main: true })
+      await set(A.walletA)
+      expect(await rows('select name from money_accounts where owner_code = $1 and is_main', [P1])).toEqual([{ name: 'Wallet A' }])
+      expect((await row('select account_id from expenses where id = $1', [e.id])).account_id).toBe(A.bankA.id)
+      expect((await expense({})).account_id).toBe(A.walletA.id)
+      const old = await account('Old', P1)
+      await patch('money_accounts', old.id, { archived_at: '2027-02-01T00:00:00Z' })
+      expect(await refused(() => set(old))).toContain('is archived')
+    })
+
+    it('the owner is fixed and a delete refused once used — by an expense, one part of an expense, income, an order, a transfer or a correction', async () => {
+      const uses = {
+        expense: (a) => expense({ account_id: a.id }),
+        part: (a) => expense({ account_parts: parts([a, 4], [A.bankA, 6]) }),
+        income: (a) => put('income', { amount: 5, income_date: '2027-01-05', received_by: P2, account_id: a.id }),
+        order: (a) => put('orders', { item_name: 'x', price: 1, order_date: '2027-01-05', paid_by: P2, account_id: a.id }),
+        transfer: (a) => put('transfers', { transfer_date: '2027-01-05', from_code: P1, to_code: P2, from_account: A.bankA.id, to_account: a.id, amount: 5 }),
+        correction: (a) => put('account_entries', { kind: 'correction', account_id: a.id, entry_date: '2027-01-05', amount: 1, note: 'x' }),
+      }
+      for (const [name, use] of Object.entries(uses)) {
+        const a = await account(`Cash ${name}`, P2, { kind: 'cash' })
+        expect((await patch('money_accounts', a.id, { owner_code: JOINT })).owner_code).toBe(JOINT)
+        await patch('money_accounts', a.id, { owner_code: P2 })
+        await use(a)
+        expect(await refused(() => patch('money_accounts', a.id, { owner_code: JOINT })), name).toContain('owner of')
+        expect(await refused(() => member(() => d.query('delete from money_accounts where id = $1', [a.id]))), name).toContain('is used by entries')
+        // Its name, order and opening amount still change.
+        expect(await patch('money_accounts', a.id, { name: `Cash ${name} 2`, sort: 3, opening_amount: -4.5 })).toMatchObject({ opening_amount: -4.5, sort: 3 })
+        expect(await refused(() => patch('money_accounts', a.id, { opening_date: '2027-02-01' })), name).toContain('has entries since')
+      }
+      const unused = await account('Never used', P2)
+      await member(() => d.query('delete from money_accounts where id = $1', [unused.id]))
+      expect(await rows('select 1 from money_accounts where id = $1', [unused.id])).toEqual([])
+      expect(await refused(() => member(() => d.query('delete from money_accounts where id = $1', [A.joint.id])))).toContain('is the main account')
+    })
+
+    it('archive: only at 0, never the main one, never without an opening balance', async () => {
+      const archive = (a) => patch('money_accounts', a.id, { archived_at: '2027-02-01T00:00:00Z' })
+      expect(await refused(() => archive(A.bankA))).toContain('is the main account')
+      expect(await refused(() => archive(A.walletA))).toContain('only when its balance is €0.00')
+      await put('transfers', { transfer_date: '2027-01-20', from_code: P1, to_code: P1, from_account: A.walletA.id, to_account: A.bankA.id, amount: 7.5 })
+      expect((await archive(A.walletA)).archived_at).not.toBeNull()
+      const empty = await account('Cash A', P1, { opening_amount: null })
+      expect(await refused(() => archive(empty))).toContain('only when its balance is €0.00')
+    })
+  })
+
+  describe('the triggers', () => {
+    beforeEach(setUp)
+
+    it('expenses: before the start emptied; since then the payer\'s main account; "shared" and a main account not open yet stay empty', async () => {
+      expect(await expense({ expense_date: '2026-12-31', account_id: A.walletA.id })).toMatchObject({ account_id: null, account_parts: null })
+      expect((await expense({ expense_date: S })).account_id).toBe(A.bankA.id)
+      expect((await expense({ paid_by: P2 })).account_id).toBe(A.bankB.id)
+      expect((await expense({ paid_by: JOINT, account_id: A.walletA.id })).account_id).toBe(A.walletA.id)
+      expect((await expense({ paid_by: 'shared' })).account_id).toBeNull()
+      const late = await account('Late bank', P2, { opening_date: '2027-03-01' })
+      await member(() => rows('select set_main_account($1)', [late.id]))
+      expect((await expense({ paid_by: P2, expense_date: '2027-02-28' })).account_id).toBeNull()
+      expect((await expense({ paid_by: P2, expense_date: '2027-03-01' })).account_id).toBe(late.id)
+      expect(await refused(() => expense({ paid_by: P2, expense_date: '2027-02-28', account_id: late.id }))).toBe('"Late bank" starts on 01/03/2027 — pick another account for 28/02/2027. Nothing was changed.')
+    })
+
+    it('expenses: a changed payer never changes the account; a day before the start empties it, back fills the main one; another column touches nothing', async () => {
+      const e = await expense({ account_id: A.walletA.id })
+      expect((await patch('expenses', e.id, { paid_by: JOINT })).account_id).toBe(A.walletA.id)
+      expect((await patch('expenses', e.id, { description: 'y', category_id: null })).account_id).toBe(A.walletA.id)
+      expect((await patch('expenses', e.id, { expense_date: '2026-12-30' })).account_id).toBeNull()
+      expect((await patch('expenses', e.id, { expense_date: '2027-01-02' })).account_id).toBe(A.joint.id)
+    })
+
+    it('expenses: account_parts — two or more different accounts, each above 0, together exactly the expense, in cents', async () => {
+      const e = await expense({ amount: 69.72, account_parts: parts([A.vouchers, 60], [A.bankA, 1.88], [A.bankB, 7.84]) })
+      expect(e.account_id).toBeNull()
+      expect(e.account_parts).toEqual(parts([A.vouchers, 60], [A.bankA, 1.88], [A.bankB, 7.84]))
+      const bad = (list, amount = 10, extra = {}) => refused(() => expense({ amount, account_parts: list, ...extra }))
+      expect(await bad(parts([A.bankA, 5], [A.bankB, 4.99]))).toBe('The amounts per account (€9.99) must add up to the expense (€10.00) exactly. Nothing was changed.')
+      expect(await bad(parts([A.bankA, 5], [A.bankB, 5.01]))).toContain('(€10.01) must add up')
+      for (const list of [[], parts([A.bankA, 10]), parts([A.bankA, 5], [A.bankA, 5]), parts([A.bankA, 10], [A.bankB, 0]), parts([A.bankA, 11], [A.bankB, -1]), parts([A.bankA, 5.005], [A.bankB, 4.995]), [{ account_id: A.bankA.id }, { account_id: A.bankB.id, amount: 10 }]])
+        expect(await bad(list), JSON.stringify(list)).toContain('needs two or more different accounts')
+      expect(await bad(parts([A.bankA, 5], [{ id: uuid() }, 5]))).toContain('removed meanwhile')
+      expect(await bad(parts([A.bankA, 5], [A.bankB, 5]), 10, { account_id: A.bankA.id })).toContain('not both')
+      const late = await account('Late', P1, { opening_date: '2027-06-01' })
+      expect(await bad(parts([A.bankA, 5], [late, 5]))).toContain('"Late" starts on 01/06/2027')
+      // Another amount alone (an older app version) would leave the parts wrong: refused.
+      expect(await refused(() => patch('expenses', e.id, { amount: 70 }))).toContain('must add up to the expense (€70.00)')
+      expect((await patch('expenses', e.id, { amount: 70, account_parts: parts([A.vouchers, 60], [A.bankA, 10]) })).amount).toBe(70)
+      // An explicit null in the json is no parts.
+      expect((await patch('expenses', e.id, { account_parts: null })).account_id).toBe(A.bankA.id)
+      expect((await patch('expenses', e.id, { expense_date: '2026-12-01' }))).toMatchObject({ account_id: null, account_parts: null })
+    })
+
+    it('income: the same, by "Received by"', async () => {
+      const income = (r) => put('income', { amount: 100, income_date: '2027-01-15', received_by: P1, ...r })
+      expect((await income({ income_date: '2026-12-31', account_id: A.bankA.id })).account_id).toBeNull()
+      expect((await income({})).account_id).toBe(A.bankA.id)
+      const i = await income({ received_by: P2, account_id: A.joint.id })
+      expect((await patch('income', i.id, { received_by: P1 })).account_id).toBe(A.joint.id)
+      const late = await account('Late', P1, { opening_date: '2027-06-01' })
+      expect(await refused(() => income({ account_id: late.id }))).toContain('"Late" starts on 01/06/2027')
+    })
+
+    it('transfers: codes follow the accounts; between two accounts of one owner; never the same one; the older app\'s changed payer moves the account', async () => {
+      const transfer = (r) => put('transfers', { transfer_date: '2027-01-15', from_code: P1, to_code: JOINT, amount: 300, ...r })
+      expect(await transfer({})).toMatchObject({ from_account: A.bankA.id, to_account: A.joint.id })
+      expect(await transfer({ from_account: A.bankB.id, to_account: A.walletA.id })).toMatchObject({ from_code: P2, to_code: P1 })
+      const own = await transfer({ to_code: P1, from_account: A.bankA.id, to_account: A.walletA.id })
+      expect(own).toMatchObject({ from_code: P1, to_code: P1 })
+      expect(await refused(() => transfer({ to_code: P1 }))).toContain('two different accounts')
+      expect(await refused(() => patch('transfers', own.id, { transfer_date: '2026-12-31' }))).toContain('Before 01/01/2027 a transfer goes between two different people')
+      const t = await transfer({ from_account: A.walletA.id })
+      expect(await patch('transfers', t.id, { from_code: P2, to_code: JOINT, amount: 5 })).toMatchObject({ from_code: P2, from_account: A.bankB.id, to_account: A.joint.id })
+      expect(await patch('transfers', t.id, { transfer_date: '2026-12-31' })).toMatchObject({ from_code: P2, to_code: JOINT, from_account: null, to_account: null })
+      expect(await patch('transfers', t.id, { transfer_date: S })).toMatchObject({ from_account: A.bankB.id, to_account: A.joint.id })
+      const late = await account('Late', P1, { opening_date: '2027-06-01' })
+      expect(await refused(() => transfer({ from_account: late.id }))).toContain('"Late" starts on 01/06/2027')
+    })
+
+    it('a "Starting balance": before the start as always; since then refused; one that was there already stays, in no account', async () => {
+      const start = (day) => put('transfers', { transfer_date: day, from_code: null, to_code: JOINT, amount: 40 })
+      const old = await start('2026-12-15')
+      expect(old).toMatchObject({ from_code: null, from_account: null, to_account: null })
+      expect(await refused(() => start('2027-01-02'))).toContain('Since 01/01/2027 a starting balance is the opening balance')
+      expect(await refused(() => patch('transfers', old.id, { transfer_date: '2027-01-02' }))).toContain('is the opening balance')
+      await wipe()
+      const early = await start('2027-01-02')
+      A.joint = await account('Joint bank', JOINT, { opening_amount: 5 })
+      expect(await patch('transfers', early.id, { amount: 41, transfer_date: '2027-01-03' })).toMatchObject({ amount: 41, to_account: null })
+      expect(await balance(A.joint)).toBe(5)
+    })
+
+    it('account_entries: a correction needs its note; expired only on vouchers, below 0, never more than the balance of that day', async () => {
+      const entry = (r) => put('account_entries', { kind: 'correction', account_id: A.bankA.id, entry_date: '2027-01-10', amount: -3.2, note: 'cash found', ...r })
+      expect(await entry({})).toMatchObject({ amount: -3.2 })
+      for (const note of [null, '', '   ']) expect(await refused(() => entry({ note }))).toContain('account_entries_note_ok')
+      expect(await refused(() => entry({ amount: 0 }))).toContain('account_entries_amount_ok')
+      expect(await refused(() => entry({ entry_date: '2026-12-31' }))).toContain('"Bank A" starts on 01/01/2027')
+      const expired = (r) => entry({ kind: 'expired', account_id: A.vouchers.id, amount: -30, note: null, ...r })
+      expect(await refused(() => expired({ account_id: A.bankA.id }))).toContain('is not a voucher account')
+      expect(await refused(() => expired({ amount: 30 }))).toContain('account_entries_amount_ok')
+      const x = await expired({})
+      expect(await balance(A.vouchers)).toBe(50)
+      expect(await refused(() => expired({ amount: -50.01 }))).toBe('"Vouchers" has €50.00 on 10/01/2027 — more can\'t expire. Nothing was changed.')
+      expect((await patch('account_entries', x.id, { amount: -80 })).amount).toBe(-80)
+      expect(await refused(() => patch('account_entries', x.id, { amount: -80.01 }))).toContain('has €80.00')
+      expect(await refused(() => patch('money_accounts', A.vouchers.id, { kind: 'bank' }))).toContain('stays a voucher account')
+      const empty = await account('Vouchers 2', JOINT, { kind: 'voucher', opening_amount: null })
+      expect(await refused(() => expired({ account_id: empty.id }))).toContain('Set the opening balance of "Vouchers 2" first')
+    })
+  })
+
+  it('fill_main_accounts: entries made before the first account, only since the start; gives back how many; the second time 0', async () => {
+    await wipe()
+    const old = await expense({ expense_date: '2026-12-20' })
+    const mine = await expense({})
+    const shared = await expense({ paid_by: 'shared' })
+    const i = await put('income', { amount: 9, income_date: '2027-01-08', received_by: P2 })
+    const t = await put('transfers', { transfer_date: '2027-01-08', from_code: P1, to_code: JOINT, amount: 4 })
+    A.bankA = await account('Bank A', P1)
+    A.bankB = await account('Bank B', P2)
+    A.joint = await account('Joint bank', JOINT)
+    const fill = async () => (await member(() => rows('select fill_main_accounts() as n')))[0].n
+    expect(await fill()).toBe(3)
+    const accountOf = async (table, id) => (await row(`select * from ${table} where id = $1`, [id])).account_id
+    expect([await accountOf('expenses', old.id), await accountOf('expenses', mine.id), await accountOf('expenses', shared.id), await accountOf('income', i.id)]).toEqual([null, A.bankA.id, null, A.bankB.id])
+    expect(await row('select from_account, to_account from transfers where id = $1', [t.id])).toEqual({ from_account: A.bankA.id, to_account: A.joint.id })
+    expect(await fill()).toBe(0)
+  })
+
+  describe('a purchase', () => {
+    beforeEach(setUp)
+    const card = async (name, payer = P1) => (await put('grocery_items', { name, quantity: 1, unit: 'pcs', price: 1, payer, in_cart: true })).id
+    const purchase = async (lines, extra = {}) => ({
+      id: uuid(), trip_date: '2027-01-12', at: '2027-01-12T10:00:00Z', shop_id: null, paid_by: P1, photo_ids: [],
+      items: await Promise.all(lines.map(async ({ total, payer = P1, ...account }, i) => ({ grocery_item_id: await card(`Item ${i + 1} ${uuid()}`, payer), line_total: total, payer, expense_category_id: CAT.food, durable: true, ...account }))),
+      ...extra,
+    })
+    const lines = async (id) => rows(`select i.position::int as position, e.amount, e.paid_by, e.account_id, e.account_parts from shopping_trip_items i join expenses e on e.id = i.expense_id where i.trip_id = $1 order by i.position`, [id])
+
+    it('one receipt of 69.72 from three accounts: one purchase, every line on its account, the cut one with its amounts; 69.71 or 69.73 typed: nothing saved', async () => {
+      const items = [{ total: 40, account_id: 'v' }, { total: 0 }, { total: 21, account_parts: ['v', 20, 'a', 1] }, { total: 8.72, account_parts: ['a', 0.88, 'b', 7.84] }]
+      const known = { v: A.vouchers, a: A.bankA, b: A.bankB }
+      const withIds = items.map((l) => ({ ...l, ...(l.account_id ? { account_id: known[l.account_id].id } : {}), ...(l.account_parts ? { account_parts: parts([known[l.account_parts[0]], l.account_parts[1]], [known[l.account_parts[2]], l.account_parts[3]]) } : {}) }))
+      const payments = (last) => parts([A.vouchers, 60], [A.bankA, 1.88], [A.bankB, last])
+      for (const last of [7.83, 7.85]) {
+        const wrong = await purchase(withIds, { payments: payments(last) })
+        expect(await refused(() => call('confirm_purchase_accounts', wrong))).toBe(`The payments (€${(61.88 + last).toFixed(2)}) must add up to the receipt (€69.72) exactly. Nothing was saved.`)
+        expect(await rows('select 1 from shopping_trips')).toEqual([])
+        expect(await rows('select 1 from expenses')).toEqual([])
+        expect(await rows('select 1 from grocery_items where completed')).toEqual([])
+      }
+      const good = await purchase(withIds, { payments: payments(7.84) })
+      expect(await call('confirm_purchase_accounts', good)).toMatchObject({ id: good.id, total: 69.72 })
+      expect(await rows('select id from shopping_trips')).toEqual([{ id: good.id }])
+      expect(await lines(good.id)).toEqual([
+        { position: 1, amount: 40, paid_by: P1, account_id: A.vouchers.id, account_parts: null },
+        { position: 3, amount: 21, paid_by: P1, account_id: null, account_parts: parts([A.vouchers, 20], [A.bankA, 1]) },
+        { position: 4, amount: 8.72, paid_by: P1, account_id: null, account_parts: parts([A.bankA, 0.88], [A.bankB, 7.84]) },
+      ])
+      expect([await balance(A.vouchers), await balance(A.bankA), await balance(A.bankB)]).toEqual([20, 698.12, 92.16])
+    })
+
+    it('without an account per line: each payer\'s main account; the plain confirm_shopping_trip (an older app) gives the same; the same request twice changes nothing', async () => {
+      const mixed = [{ total: 5 }, { total: 6, payer: P2 }, { total: 7, payer: JOINT }]
+      const p = await purchase(mixed, { paid_by: null })
+      await call('confirm_purchase_accounts', p)
+      const saved = await lines(p.id)
+      expect(saved.map((l) => l.account_id)).toEqual([A.bankA.id, A.bankB.id, A.joint.id])
+      const older = await purchase(mixed, { paid_by: null })
+      await call('confirm_shopping_trip', older)
+      expect((await lines(older.id)).map((l) => l.account_id)).toEqual(saved.map((l) => l.account_id))
+      // Twice, also after the account was changed on another device.
+      const other = await purchase([{ total: 5, account_id: A.walletA.id }])
+      await call('confirm_purchase_accounts', other)
+      await d.query('update expenses set account_id = $1 where trip_id = $2', [A.joint.id, other.id])
+      await call('confirm_purchase_accounts', other)
+      expect((await lines(other.id)).map((l) => l.account_id)).toEqual([A.joint.id])
+    })
+
+    it('something fails after the purchase is made: nothing at all is saved; before the start the accounts and payments are ignored', async () => {
+      const p = await purchase([{ total: 5, account_id: uuid() }])
+      expect(await refused(() => call('confirm_purchase_accounts', p))).toContain('removed meanwhile')
+      expect(await rows('select 1 from shopping_trips')).toEqual([])
+      const old = await purchase([{ total: 5, account_id: A.walletA.id }], { trip_date: '2026-12-31', payments: parts([A.walletA, 99]) })
+      await call('confirm_purchase_accounts', old)
+      expect((await lines(old.id))[0]).toMatchObject({ account_id: null, account_parts: null })
+    })
+
+    it('Reopen takes the expenses and their accounts away: every balance as before', async () => {
+      const p = await purchase([{ total: 5 }, { total: 8, account_parts: parts([A.vouchers, 3], [A.bankB, 5]) }])
+      await call('confirm_purchase_accounts', p)
+      expect(await balance(A.vouchers)).toBe(77)
+      await member(() => d.query('select reopen_shopping_trip($1)', [p.id]))
+      expect([await balance(A.bankA), await balance(A.vouchers), await balance(A.bankB)]).toEqual([700, 80, 100])
+    })
+
+    it('merge and split keep each expense\'s account; delete + Undo (the whole rows back) too', async () => {
+      const list = [await expense({ account_id: A.walletA.id }), await expense({ account_parts: parts([A.bankA, 4], [A.vouchers, 6]) })]
+      const accounts = () => rows(`select id, account_id, account_parts from expenses where description = 'TEST 035' order by id`)
+      const was = await accounts()
+      const trip = await call('merge_expenses_into_purchase', { id: uuid(), expense_ids: list.map((e) => e.id) })
+      expect(await accounts()).toEqual(was)
+      await member(() => d.query('select split_merged_purchase($1, null)', [trip.id]))
+      expect(await accounts()).toEqual(was)
+      const whole = await rows('select * from expenses order by id')
+      const before = [await balance(A.walletA), await balance(A.bankA), await balance(A.vouchers)]
+      await member(() => d.query('delete from expenses'))
+      expect([await balance(A.walletA), await balance(A.bankA), await balance(A.vouchers)]).toEqual([7.5, 700, 80])
+      for (const e of whole) await put('expenses', e)
+      expect(await rows('select * from expenses order by id')).toEqual(whole)
+      expect([await balance(A.walletA), await balance(A.bankA), await balance(A.vouchers)]).toEqual(before)
+    })
+
+    it('change_purchase: a request without account keys (034) keeps the accounts and is answered as before; with them day, payer and account change together, and Undo is exact', async () => {
+      const p = await purchase([{ total: 5, account_id: A.walletA.id }, { total: 8, account_parts: parts([A.vouchers, 3], [A.bankB, 5]) }])
+      await call('confirm_purchase_accounts', p)
+      const state = async (keys) => {
+        const trip = await row('select trip_date, paid_by from shopping_trips where id = $1', [p.id])
+        const expenses = (await rows('select id, expense_date, paid_by, part_irene, part_akbar, account_id, account_parts from expenses where trip_id = $1 order by amount', [p.id])).map((e) => (keys ? e : (({ account_id: _a, account_parts: _p, ...rest }) => rest)(e)))
+        const cards = await rows('select id, payer from grocery_items where trip_id = $1 order by id', [p.id])
+        return { trip, expenses, photos: [], cards }
+      }
+      const change = (was, now) => call('change_purchase', { trip_id: p.id, was, now })
+      // As 034: only the payer, then the day.
+      const full = await state(true)
+      const old = await state(false)
+      const joint = { ...old, trip: { ...old.trip, paid_by: JOINT }, expenses: old.expenses.map((e) => ({ ...e, paid_by: JOINT })) }
+      await change(old, joint)
+      expect((await state(true)).expenses.map((e) => [e.paid_by, e.account_id, e.account_parts])).toEqual(full.expenses.map((e) => [JOINT, e.account_id, e.account_parts]))
+      await change(old, joint) // sent twice: nothing
+      await change(joint, old)
+      expect(await state(true)).toEqual(full)
+      // The new keys: everything to Bank B on another day.
+      const now = { ...full, trip: { trip_date: '2027-01-02', paid_by: P2 }, expenses: full.expenses.map((e) => ({ ...e, expense_date: '2027-01-02', paid_by: P2, account_id: A.bankB.id, account_parts: null })) }
+      await change(full, now)
+      expect(await state(true)).toEqual(now)
+      await change(full, now)
+      // Another device changed only an account meanwhile: refused, nothing overwritten.
+      await d.query('update expenses set account_id = $1 where trip_id = $2 and amount = 5', [A.joint.id, p.id])
+      const theirs = await state(true)
+      expect(await refused(() => change(now, full))).toContain('changed meanwhile')
+      expect(await state(true)).toEqual(theirs)
+      await change(theirs, now)
+      await change(now, full)
+      expect(await state(true)).toEqual(full)
+      // Before the start and back.
+      const past = { ...full, trip: { ...full.trip, trip_date: '2026-12-30' }, expenses: full.expenses.map((e) => ({ ...e, expense_date: '2026-12-30', account_id: null, account_parts: null })) }
+      await change(full, past)
+      expect(await state(true)).toEqual(past)
+      await change(past, full)
+      expect(await state(true)).toEqual(full)
+    })
+  })
+
+  describe('an order group', () => {
+    beforeEach(setUp)
+    const order = async (price, account = A.bankA) => {
+      const shop = (await rows(`insert into shops (name) values ('Shop 035') on conflict do nothing returning id`))[0]?.id ?? (await row(`select id from shops where name = 'Shop 035'`)).id
+      const e = await expense({ amount: price, account_id: account.id, shop_id: shop, expense_date: '2027-01-10' })
+      return put('orders', { item_name: `Order ${price}`, price, order_date: '2027-01-10', paid_by: P1, shop_id: shop, expense_id: e.id, account_id: account.id })
+    }
+    const now = async (ids) => {
+      const list = await rows('select o.*, e.account_id as expense_account, e.expense_date, e.paid_by as expense_payer, e.amount from orders o join expenses e on e.id = o.expense_id where o.id = any($1) order by o.price', [ids])
+      return list.map((o) => ({ account: o.account_id, expenseAccount: o.expense_account, day: o.expense_date, payer: o.expense_payer, amount: o.amount, group: o.group_id }))
+    }
+
+    it('one account for every order and its expense, together with another payer and an earlier day; Undo gives each its own back; the same request twice; changed meanwhile: refused', async () => {
+      const late = await account('Late wallet', P1, { opening_date: '2027-01-08' })
+      const list = [await order(10, late), await order(20, A.walletA)]
+      const ids = list.map((o) => o.id)
+      const was = await now(ids)
+      const id = uuid()
+      const { groupPayload: build, undoGroupPayload: undo } = await import('../src/lib/orderGroups.js')
+      const place = { shop_id: list[0].shop_id, order_date: '2027-01-10', paid_by: P1 }
+      const accounts = (from, to) => ids.map((order_id, i) => ({ order_id, was: from[i][0], account_id: to[i][0], expense_was: from[i][1], expense_account_id: to[i][1] }))
+      const old = [[late.id, late.id], [A.walletA.id, A.walletA.id]]
+      const same = (a) => ids.map(() => [a.id, a.id])
+      const first = build({ id, place, discount: { kind: 'amount', value: 3 }, members: list })
+      const made = await call('save_order_group_accounts', { ...first, accounts: accounts(old, same(A.bankA)) })
+      expect(made.orders.map((o) => o.account_id)).toEqual([A.bankA.id, A.bankA.id])
+      expect(made.expenses.map((e) => e.account_id)).toEqual([A.bankA.id, A.bankA.id])
+      expect((await now(ids)).map((o) => [o.account, o.expenseAccount, o.group])).toEqual(ids.map(() => [A.bankA.id, A.bankA.id, id]))
+      // The day before the late wallet opens, Joint, the Joint bank.
+      const grouped = await rows('select * from orders where id = any($1) order by price', [ids])
+      const group = await row('select * from order_groups where id = $1', [id])
+      const moved = { ...build({ id, place: { ...place, order_date: '2027-01-03', paid_by: JOINT }, discount: { kind: 'amount', value: 3 }, members: grouped }), accounts: accounts(same(A.bankA), same(A.joint)) }
+      const answer = await call('save_order_group_accounts', moved)
+      expect((await now(ids)).map((o) => [o.account, o.expenseAccount, o.day, o.payer])).toEqual(ids.map(() => [A.joint.id, A.joint.id, '2027-01-03', JOINT]))
+      const stateNow = await now(ids)
+      await call('save_order_group_accounts', moved)
+      expect(await now(ids)).toEqual(stateNow)
+      // Undo of both changes, each as the app builds it.
+      const back = undo({ id, groupBefore: group, before: grouped, now: answer.orders })
+      await call('save_order_group_accounts', { ...back, accounts: accounts(same(A.joint), same(A.bankA)) })
+      const after = await rows('select * from orders where id = any($1) order by price', [ids])
+      const apart = { ...undo({ id, groupBefore: null, before: list, now: after }), accounts: accounts(same(A.bankA), old) }
+      await d.query('update orders set account_id = $1 where id = $2', [A.joint.id, ids[0]])
+      expect(await refused(() => call('save_order_group_accounts', apart))).toContain('"Order 10" changed meanwhile')
+      await d.query('update orders set account_id = $1 where id = $2', [A.bankA.id, ids[0]])
+      await call('save_order_group_accounts', apart)
+      expect(await now(ids)).toEqual(was)
+    })
+
+    it('without `accounts` it is save_order_group: the accounts stay', async () => {
+      const list = [await order(10, A.walletA), await order(20, A.walletA)]
+      const { groupPayload: build } = await import('../src/lib/orderGroups.js')
+      await call('save_order_group_accounts', build({ id: uuid(), place: { shop_id: list[0].shop_id, order_date: '2027-01-10', paid_by: P1 }, members: list }))
+      expect((await now(list.map((o) => o.id))).map((o) => [o.account, o.expenseAccount])).toEqual(list.map(() => [A.walletA.id, A.walletA.id]))
+    })
+  })
+
+  describe('corrections and settlements', () => {
+    beforeEach(setUp)
+
+    it('correction_to_expense: both or nothing, the balance stays; Undo exact; the same request twice; a plus correction, another amount or a day before the start refused', async () => {
+      const c = await put('account_entries', { kind: 'correction', account_id: A.walletA.id, entry_date: '2027-01-10', amount: -3.2, note: 'missing' })
+      const was = await balance(A.walletA)
+      const e = { id: uuid(), category_id: CAT.food, amount: 3.2, description: 'coffee', paid_by: JOINT, expense_date: '2027-01-09' }
+      const go = (extra = {}, entry = c) => call('correction_to_expense', { entry_id: entry.id, expense: { ...e, ...extra } })
+      expect(await refused(() => go({ amount: 3.19 }))).toContain('must be €3.20')
+      expect(await refused(() => go({ expense_date: '2026-12-31' }))).toContain('since the account started')
+      expect(await rows('select 1 from expenses')).toEqual([])
+      expect(await rows('select 1 from account_entries')).toHaveLength(1)
+      expect((await go()).expense).toMatchObject({ id: e.id, account_id: A.walletA.id, amount: 3.2, paid_by: JOINT })
+      expect((await go()).expense.id).toBe(e.id)
+      expect(await rows('select 1 from account_entries')).toEqual([])
+      expect(await balance(A.walletA)).toBe(was)
+      const back = { undo: true, expense_id: e.id, entry: c }
+      expect((await call('correction_to_expense', back)).entry).toMatchObject({ id: c.id, note: 'missing', amount: -3.2 })
+      await call('correction_to_expense', back)
+      expect(await rows('select 1 from expenses')).toEqual([])
+      expect(await balance(A.walletA)).toBe(was)
+      const plus = await put('account_entries', { kind: 'correction', account_id: A.walletA.id, entry_date: '2027-01-10', amount: 2, note: 'found' })
+      expect(await refused(() => go({}, plus))).toContain('Only a minus correction')
+    })
+
+    it('save_settlement: the transfer and the settlement together; gone together, back together; an edited transfer takes the settlement along; "as a deposit" moves no money', async () => {
+      const s = { id: uuid(), settle_date: '2027-01-20', debtor_code: JOINT, creditor_code: P1, amount: 50, note: null }
+      const t = { id: uuid(), from_account: A.joint.id, to_account: A.bankA.id }
+      const saved = await call('save_settlement', { settlement: s, transfer: t })
+      expect(saved.transfer).toMatchObject({ id: t.id, from_code: JOINT, to_code: P1, amount: 50 })
+      await call('save_settlement', { settlement: s, transfer: t })
+      expect([await balance(A.joint), await balance(A.bankA)]).toEqual([200, 750])
+      await patch('transfers', t.id, { amount: 30, transfer_date: '2027-01-21' })
+      expect(await row('select amount, settle_date from debt_settlements')).toEqual({ amount: 30, settle_date: '2027-01-21' })
+      expect(await refused(() => patch('transfers', t.id, { from_account: A.bankB.id }))).toContain('settles a debt')
+      expect(await refused(() => patch('transfers', t.id, { transfer_date: '2026-12-31' }))).toContain('settles a debt')
+      const wholes = { settlement: await row('select * from debt_settlements'), transfer: await row('select * from transfers') }
+      await member(() => d.query('delete from transfers where id = $1', [t.id]))
+      expect(await rows('select 1 from debt_settlements')).toEqual([])
+      await call('save_settlement', wholes)
+      expect({ settlement: await row('select * from debt_settlements'), transfer: await row('select * from transfers') }).toEqual(wholes)
+      const deposit = { ...s, id: uuid(), amount: 5 }
+      expect((await call('save_settlement', { settlement: deposit, transfer: null })).settlement).toMatchObject({ transfer_id: null, amount: 5 })
+      expect(await rows('select 1 from transfers')).toHaveLength(1)
+      expect(await refused(() => call('save_settlement', { settlement: { ...s, id: uuid() }, transfer: { id: uuid(), from_account: A.bankB.id, to_account: A.bankA.id } }))).toContain('goes from an account of the one who owes')
+      expect(await refused(() => call('save_settlement', { settlement: { ...deposit, id: uuid(), settle_date: '2026-12-31' }, transfer: null }))).toContain('from the day accounts start')
+      expect(await rows('select 1 from transfers')).toHaveLength(1)
+    })
+
+    it('a bridge: Bank A → Wallet A 402.00, then 400.00 and 2.00 spent from it: Wallet A is back at its 7.50, which is no mistake', async () => {
+      await put('transfers', { transfer_date: '2027-01-15', from_code: P1, to_code: P1, from_account: A.bankA.id, to_account: A.walletA.id, amount: 402 })
+      expect(await balance(A.walletA)).toBe(409.5)
+      await expense({ amount: 400, description: 'Family Support', account_id: A.walletA.id, expense_date: '2027-01-15' })
+      await expense({ amount: 2, description: 'Bank & Fee', account_id: A.walletA.id, expense_date: '2027-01-15' })
+      expect([await balance(A.walletA), await balance(A.bankA), await balance(A.walletA, '2027-01-14')]).toEqual([7.5, 298, 7.5])
+    })
   })
 })
