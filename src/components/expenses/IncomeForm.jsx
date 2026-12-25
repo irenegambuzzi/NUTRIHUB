@@ -9,11 +9,16 @@ import { moneyText, parseDecimal } from '../../lib/decimal'
 import { RECEIVER_MISSING, payerOptionsFor, startingPayer } from '../../lib/payers'
 import { PayerSelect } from './PayerSelect'
 import { localDateString } from '../../lib/expensePeriods'
+import { AccountField } from './AccountField'
+import { useAccountChoice, usePayerOn } from '../../hooks/useAccountChoice'
+import { choiceOf, savedAccount } from '../../lib/accountChoice'
+import { toCents } from '../../lib/accounts'
 
 // The income fields, for adding an entry or editing one (`initial`).
 // onSubmit resolves to { error }; on failure the form keeps what was
 // typed. `tree` is the income categories' tree (see categoryTree);
 // `onManage` opens the category manager (not offered until it can work).
+// "To account" (plan 9U): where the money came in; an income has one.
 export function IncomeForm({ initial, submitLabel, onSubmit, onCancel, tree, onManage }) {
   const [amount, setAmount] = useState(initial ? moneyText(initial.amount) : '')
   const [incomeDate, setIncomeDate] = useState(initial?.income_date ?? localDateString())
@@ -28,14 +33,18 @@ export function IncomeForm({ initial, submitLabel, onSubmit, onCancel, tree, onM
   const [source, setSource] = useState(initial?.source ?? '')
   const [dateOk, setDateOk] = useState(true)
   const [dateError, setDateError] = useState('')
+  const { payer: receiver, options } = usePayerOn(incomeDate, receivedBy, receiverOptions)
+  const account = useAccountChoice({ start: initial ? choiceOf(initial, initial.received_by) : null, day: incomeDate, payer: receiver, totalCents: toCents(parseDecimal(amount)), entry: initial })
 
   const handleSubmit = async (e) => {
     e.preventDefault()
     const value = parseDecimal(amount)
     if (!(value > 0)) return setDateError(amount.trim() ? 'Enter an amount above 0, like 13,60.' : 'Enter the amount.')
     if (!dateOk) return setDateError('Fix the date first (DD/MM/YYYY).')
-    if (!receivedBy) return setDateError(RECEIVER_MISSING)
-    const { error } = await onSubmit({ amount: value, incomeDate, categoryId: subId || mainId || null, receivedBy, source: source.trim() })
+    if (!receiver) return setDateError(RECEIVER_MISSING)
+    if (account.now.problem) return setDateError(account.now.problem)
+    const { account_id: accountId } = savedAccount(account.now, account.accounts)
+    const { error } = await onSubmit({ amount: value, incomeDate, categoryId: subId || mainId || null, receivedBy: receiver, source: source.trim(), ...(accountId ? { account: { account_id: accountId } } : {}) })
     if (error) return
     if (!initial) {
       setAmount('')
@@ -77,8 +86,9 @@ export function IncomeForm({ initial, submitLabel, onSubmit, onCancel, tree, onM
 
       <div>
         <Label>Received by</Label>
-        <PayerSelect value={receivedBy} onChange={(v) => { setReceivedBy(v); setDateError('') }} options={receiverOptions} label="Received by" />
+        <PayerSelect value={receiver} onChange={(v) => { setReceivedBy(v); setDateError('') }} options={options} label="Received by" />
       </div>
+      <AccountField choice={account} label="To account" />
 
       <div>
         <Label>Note or source (optional)</Label>

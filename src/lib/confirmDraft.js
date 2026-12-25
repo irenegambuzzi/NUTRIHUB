@@ -13,6 +13,7 @@ import { lineTotal } from './pricing'
 // tested; lib/draftSync.js reads and writes it.
 //
 //   confirm_draft:p:date|shop|coupon         the purchase
+//   confirm_draft:p:account                  what paid it (plan 9U, the state of lib/accountChoice.js)
 //   confirm_draft:p:photo:<photo>            one attached receipt photo
 //   confirm_draft:c:<card>:<field>           one SHOP card
 //   confirm_draft:c:<card>:n:<line>:<field>  one more name line of a card
@@ -42,7 +43,7 @@ const EMPTY_CARD = { lines: [] }
 export const emptyDraft = () => ({ trip: { photoIds: [] }, cards: new Map() })
 
 // The draft as the screen uses it, from its fields (key → what was typed).
-//   trip   { date: { iso, text }, shop, coupon: { kind, text }, photoIds }
+//   trip   { date: { iso, text }, shop, coupon: { kind, text }, account, photoIds }
 //   cards  card id → { later, name, discount, discard, expiryDate: { iso,
 //          text }, pack, newUnit, typed, fill, quantityText, totalText,
 //          lines: [draft of lib/purchase.js laterNameLine, with `discount`
@@ -185,7 +186,7 @@ function couponToType(trip, lines) {
 }
 
 // What the draft is filled with after a Reopen: { trip, cards, prices }.
-//   trip    [[field, value]] — date, shop, coupon, photo:<id>
+//   trip    [[field, value]] — date, shop, coupon, account, photo:<id>
 //   cards   [{ cardId, fields: [[key, value]] }], in receipt order
 //   prices  [{ cardId, patch }] — a card whose own quantity and price no
 //           longer give the normal price of its line on the receipt
@@ -194,7 +195,8 @@ function couponToType(trip, lines) {
 // as they are after it; `newId`: makes the id of a name line. What an old
 // purchase didn't record stays empty, never guessed. Expired stock is asked
 // again.
-export function draftOfPurchase({ trip, lines, photoIds = [], cards, pantry, newId }) {
+// `account`: what paid it when that wasn't just the main account (plan 9U).
+export function draftOfPurchase({ trip, lines, photoIds = [], cards, pantry, newId, account = null }) {
   const cardById = new Map(cards.map((g) => [g.id, g]))
   const itemById = new Map(pantry.map((p) => [p.id, p]))
   const prices = []
@@ -257,6 +259,7 @@ export function draftOfPurchase({ trip, lines, photoIds = [], cards, pantry, new
       ...(trip?.trip_date ? [['date', { iso: trip.trip_date }]] : []),
       ...(trip?.shop_id ? [['shop', trip.shop_id]] : []),
       ...(coupon ? [['coupon', coupon]] : []),
+      ...(account ? [['account', account]] : []),
       ...photoIds.map((id, i) => [`photo:${id}`, i + 1]),
     ],
     cards: filled,
@@ -264,7 +267,7 @@ export function draftOfPurchase({ trip, lines, photoIds = [], cards, pantry, new
   }
 }
 
-const TRIP_WORDS = { date: 'date', shop: 'store', coupon: 'coupon' }
+const TRIP_WORDS = { date: 'date', shop: 'store', coupon: 'coupon', account: 'account' }
 const listed = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`)
 
 // Already typed for the cart, so not replaced by the reopened purchase.
@@ -274,12 +277,13 @@ export const keptText = (fields) => {
 }
 
 // The details couldn't be filled in: what this purchase had, to type again.
-export function retypeText({ trip, lines, photoIds = [] }) {
+export function retypeText({ trip, lines, photoIds = [], account = null }) {
   const more = cardsOfPurchase(lines).flatMap(({ lines: own }) => own.slice(1)).map((l) => l.name).filter(Boolean)
   const parts = [
     trip?.trip_date ? 'the shopping day' : '',
     trip?.shop_id ? 'the store' : '',
     Number(trip?.coupon_value) > 0 ? 'the coupon' : '',
+    account ? 'the account it was paid from' : '',
     photoIds.length ? 'the receipt photo' : '',
     lines.some(lineDiscount) ? 'the discounts' : '',
     more.length ? `the lines added with "Add another name" (${more.join(', ')})` : '',

@@ -44,7 +44,10 @@ export function postgrest({ db, before = async () => undefined, after = async ()
     // One statement with its own parameters.
     async function query(build) {
       const params = []
-      const p = (v) => `$${params.push(typeof v === 'object' && v !== null && !Array.isArray(v) ? JSON.stringify(v) : v)}`
+      // jsonb: an object, or a list of them (expenses.account_parts); a list
+      // of plain values is a Postgres array.
+      const isJson = (v) => typeof v === 'object' && v !== null && (!Array.isArray(v) || v.some((x) => typeof x === 'object'))
+      const p = (v) => `$${params.push(isJson(v) ? JSON.stringify(v) : v)}`
       const filter = () => {
         const parts = st.where.map(({ column, sign, value }) => {
           if (value === undefined) return `${column} ${sign}`

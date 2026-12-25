@@ -18,6 +18,10 @@ import { localDateString } from '../../lib/expensePeriods'
 import { categoryTree } from '../../lib/moneyList'
 import { PEOPLE, SHARED, checkSplit, emptySplit, partsColumnsReady, splitFrom, staleNote, storedParts } from '../../lib/sharedParts'
 import { checkExpenseParts, refuseUnknownParts } from '../../hooks/useExpenseParts'
+import { AccountField } from './AccountField'
+import { useAccountChoice, usePayerOn } from '../../hooks/useAccountChoice'
+import { choiceOf, savedAccount } from '../../lib/accountChoice'
+import { accountName, changedAccount, euroText, paymentsOf, piecesOf, toCents, withAmount } from '../../lib/accounts'
 
 // The expense fields, for adding an expense by hand or editing one
 // (`initial`), plus the category manager they open. onSubmit resolves to
@@ -34,6 +38,11 @@ import { checkExpenseParts, refuseUnknownParts } from '../../hooks/useExpensePar
 // `receipt` (plan 9T, K323): "Receipt (optional)" for a single expense being
 // edited. onSubmit(values, { tripId, photos }): with photos it becomes a
 // purchase of one line, `tripId`.
+// "From account" (plan 9U): an expense keeps its account; when only the
+// amount changes, the difference goes to that account (or its biggest part),
+// and an expense of a purchase paid from several accounts says so
+// (`purchaseExpenses`: every expense of it, K340). `ofOrder`: the expense of
+// an online order has one account, without "+ Add payment" (K335).
 export function ExpenseForm({
   initial,
   submitLabel = 'Add expense',
@@ -51,6 +60,8 @@ export function ExpenseForm({
   partsReady = false,
   checkParts = checkExpenseParts,
   receipt = false,
+  ofOrder = false,
+  purchaseExpenses = [],
 }) {
   const initialMain = initial ? categoryTree(categories).mainOf(initial.category_id) : null
   const [mainId, setMainId] = useState(initialMain?.id ?? '')
@@ -82,8 +93,12 @@ export function ExpenseForm({
 
   // The parts must add up to the amount as typed now; the amber "Parts were
   // for …" of an amount changed elsewhere (K9) shows while they don't.
-  const splitOn = ready === true && paidBy === SHARED
+  const { payer, options } = usePayerOn(expenseDate, paidBy, payerOptions)
+  const splitOn = ready === true && payer === SHARED
   const amountValue = Math.round(parseDecimal(amount) * 100) / 100
+  const corrected = piecesOf(initial).length ? { ...initial, amount: amountValue || initial.amount, ...withAmount(initial, amountValue || initial.amount) } : null
+  const account = useAccountChoice({ start: corrected && choiceOf(corrected, initial.paid_by), day: expenseDate, payer, totalCents: toCents(amountValue), entry: initial })
+  const difference = corrected && !account.touched && payer === initial.paid_by && paymentsOf(purchaseExpenses).length > 1 ? toCents(corrected.amount) - toCents(initial.amount) : 0
   const splitCheck = splitOn ? checkSplit(split, amountValue, { required: !(initial?.paid_by === SHARED && !keptParts) }) : null
 
   const choosePayer = (value) => {
@@ -98,10 +113,10 @@ export function ExpenseForm({
     const value = parseDecimal(amount)
     if (!(value > 0)) return setDateError(amount.trim() ? 'Enter an amount above 0, like 13,60.' : 'Enter the amount.')
     if (!dateOk) return setDateError('Fix the date first (DD/MM/YYYY).')
-    if (!paidBy) return setDateError(PAYER_MISSING)
+    if (!payer) return setDateError(PAYER_MISSING)
     setTriedParts(true)
-    if (splitCheck?.problem) return
-    if (paidBy === SHARED && ready === null) {
+    if (splitCheck?.problem || account.now.problem) return
+    if (payer === SHARED && ready === null) {
       const found = await checkParts()
       if (found === null) return refuseUnknownParts()
       setChecked(found)
@@ -111,10 +126,11 @@ export function ExpenseForm({
       categoryId: subId || mainId || null,
       amount: value,
       description,
-      paidBy,
+      paidBy: payer,
       expenseDate,
       ...(shopsReady ? { shopId: shopId || null } : {}),
       ...(ready ? { parts: splitCheck?.parts ?? null } : {}),
+      account: savedAccount(account.now, account.accounts),
     }
     setBusy(true)
     const { error } = await photos.saving(expenseDate, (list) => onSubmit(values, { tripId, photos: list }))
@@ -184,8 +200,14 @@ export function ExpenseForm({
 
           <div>
             <Label>Paid by</Label>
-            <PayerSelect value={paidBy} onChange={(v) => { choosePayer(v); setDateError('') }} options={payerOptions} label="Paid by" />
+            <PayerSelect value={payer} onChange={(v) => { choosePayer(v); setDateError('') }} options={options} label="Paid by" />
           </div>
+          <AccountField choice={account} several={!ofOrder} showProblem={triedParts} />
+          {difference !== 0 && account.now.shown && (
+            <p className="text-[11px] text-amber-300">
+              This purchase was paid from several accounts: {euroText(Math.abs(difference))} {difference > 0 ? 'more' : 'less'} from {accountName(account.accounts, changedAccount(initial, corrected))}. To put it on another account: Change purchase ▾ → From account.
+            </p>
+          )}
           {splitOn && (
             <SharedPartsFields
               split={split}

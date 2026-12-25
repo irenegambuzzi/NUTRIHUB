@@ -639,6 +639,8 @@ export function ExpensesPage() {
                 onSubmit={(values, { tripId, photos: chosen }) => (chosen.length ? saveExpenseWithPhotos(editingExpense.id, values, { tripId, photos: chosen }) : updateExpense(editingExpense.id, values))}
                 partsReady={partsReady}
                 receipt={!editingExpense.trip_id && !orderExpenseIds.has(editingExpense.id)}
+                ofOrder={orderExpenseIds.has(editingExpense.id)}
+                purchaseExpenses={editingExpense.trip_id ? tripExpenses(editingExpense.trip_id) : undefined}
               />
             </div>
           </div>

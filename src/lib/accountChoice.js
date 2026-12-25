@@ -7,7 +7,8 @@ import { typedAmount } from './transfers'
 // tested; components/expenses/AccountField.jsx shows it.
 //
 // The state a form keeps is null (nothing chosen: the main account of the
-// payer) or { payer, list }: what was chosen, and for which payer —
+// payer) or { payer, list }: what was chosen, and for which payer (MIXED:
+// a SHOP purchase whose cards have different payers) —
 //   list  []                             each payer's own main account (a SHOP
 //                                        purchase with mixed payers)
 //         [{ account_id }]               one account
@@ -17,6 +18,7 @@ import { typedAmount } from './transfers'
 // accounts have to be chosen again.
 
 export const EACH = 'Each payer\'s main account'
+export const MIXED = 'mixed'
 
 // The state an entry being edited starts with.
 export function choiceOf(entry, payer) {
@@ -31,7 +33,8 @@ const centsOfText = (text) => {
 }
 
 // What the form shows and saves now.
-//   day, payer – as the form has them ('' = not chosen yet)
+//   day, payer – as the form has them ('' = not chosen yet: an account chosen
+//                before the payer stays)
 //   each       – mixed payers: "Each payer's main account" is on offer
 //   totalCents – what is paid (for several payments)
 //   keep       – accounts always on offer (the entry's own)
@@ -45,7 +48,7 @@ export function resolveChoice(state, { accounts, day, payer = '', each = false, 
   const first = each ? [] : [{ account_id: main }]
   let rows
   if (!state) rows = first
-  else if (state.payer !== payer) rows = state.list.length > 1 ? [{ account_id: '' }] : first
+  else if (state.payer && state.payer !== payer) rows = state.list.length > 1 ? [{ account_id: '' }] : first
   else if (!state.list.length) rows = first
   else if (state.list.length === 1) rows = offered.has(state.list[0].account_id) || !state.list[0].account_id ? state.list : first
   else rows = state.list.map((r) => (offered.has(r.account_id) ? r : { ...r, account_id: '' }))

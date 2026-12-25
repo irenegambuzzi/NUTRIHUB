@@ -42,6 +42,10 @@ import { useShops } from '../../hooks/useShops'
 import { checkExpenseParts, refuseUnknownParts, useExpensePartsReady } from '../../hooks/useExpenseParts'
 import { checkNewItemUnits, useNewItemUnitsReady } from '../../hooks/useNewItemUnits'
 import { round2 } from '../../lib/discounts'
+import { AccountField } from '../expenses/AccountField'
+import { useAccountChoice } from '../../hooks/useAccountChoice'
+import { MIXED, savedLines } from '../../lib/accountChoice'
+import { toCents } from '../../lib/accounts'
 import { SHARED, checkSplit, emptySplit, payerLabel, spreadParts } from '../../lib/sharedParts'
 
 // The last step of shopping: everything in the cart with quantity, unit,
@@ -107,6 +111,10 @@ import { SHARED, checkSplit, emptySplit, payerLabel, spreadParts } from '../../l
 // number moves it, and the screen goes along), its category (`updateCategory`,
 // K305) and its 1× label (`setOneTime`, K306) can be changed here, and lines
 // without a price are named above the button without locking it (K316).
+// "From account" (plan 9U) is chosen here only, never on a card: the payer's
+// main account, "Each payer's main account" when the cards have different
+// payers, another one, or several with "+ Add payment". It is part of the
+// draft like the store.
 export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf, updatePricing, updatePayer, updateCategory = null, setOneTime = null, moveInCart = null, toggleCart, onClose, openOrderOf = () => null, onCancelOrder = () => {}, splitTrips = false, durableBudgetOf = () => false, partsReady, checkParts = checkExpenseParts, unitsReady, checkUnits = checkNewItemUnits, namesReady = false, homeCategories = null, draft: sharedDraft = null }) {
   const { confirmPurchase } = usePurchase()
   const partsFound = useExpensePartsReady()
@@ -348,6 +356,14 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
   // every card in it has that one.
   const payers = new Set(tripCards.map((l) => chosenPayer(l.item.payer)))
   const tripPayer = payers.size === 1 ? [...payers][0] || null : null
+  const account = useAccountChoice({
+    value: typed.trip.account,
+    onValue: (next) => putTrip(tripKey('account'), next),
+    day: date,
+    payer: payers.size > 1 ? MIXED : tripPayer ?? '',
+    each: payers.size > 1,
+    totalCents: toCents(total),
+  })
   // The Shared lines (plan 9K): none any more — a card's "Shared" means
   // "not chosen yet" (K225), so the parts box never shows here.
   const sharedOf = () => []
@@ -458,7 +474,7 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
   // "Clear draft": only what this screen keeps for the purchase; the cards
   // stay in the cart as they are, and the photos stay in Receipts.
   const [clears, setClears] = useState(0)
-  const hasDraft = Boolean(typed.trip.date || typed.trip.shop || typed.trip.coupon || photoIds.length) || cards.some(({ id }) => hasFields(draftOf(id)))
+  const hasDraft = Boolean(typed.trip.date || typed.trip.shop || typed.trip.coupon || typed.trip.account || photoIds.length) || cards.some(({ id }) => hasFields(draftOf(id)))
   const clearDraft = async () => {
     const ok = await confirmDialog({ title: 'Clear this draft?', message: CLEAR_TEXT, confirmLabel: 'Clear draft' })
     if (!ok) return
@@ -501,6 +517,9 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
     const edited = new Map(itemsFor(latest).map((item) => [item.id, item]))
     const patches = cartItems.filter((item) => ids.has(item.id)).map((item) => ({ id: item.id, patch: cardChanges(item, edited.get(item.id)) })).filter((p) => Object.keys(p.patch).length)
     const confirmedPayers = new Set(confirmed.map((i) => i.payer))
+    const paid = confirmed.map((i) => ({ cents: toCents(confirmedPricing.byItem.get(i.id)?.paid), payer: i.payer }))
+    const paidFrom = account.at({ totalCents: paid.reduce((s, l) => s + l.cents, 0), payer: confirmedPayers.size > 1 ? MIXED : [...confirmedPayers][0], each: confirmedPayers.size > 1 })
+    if (paidFrom.problem) return
     setBusy(true)
     // A save of a card still running must not land after the purchase.
     clearTimeout(saveTimer.current)
@@ -517,6 +536,7 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
       paidBy: confirmedPayers.size === 1 ? [...confirmedPayers][0] : null,
       pricing: confirmedPricing,
       partsByItem,
+      paidFrom: paidFrom.shown ? savedLines(paidFrom, paid, account.accounts) : null,
       // K214: every card on the screen, in this trip or not.
       shownIds: cartItems.map((item) => item.id),
       again: () => confirmRef.current?.(),
@@ -654,6 +674,7 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
             </div>
           </div>
         </div>
+        <AccountField choice={account} several />
 
         {splitOn && (
           <SharedPartsFields
@@ -768,6 +789,11 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
               <AlertTriangle size={12} /> {splitCheck.problem}
             </p>
           )}
+          {account.now.problem && noPayerCount === 0 && (
+            <p className="text-[11px] text-amber-300 flex items-center gap-1.5">
+              <AlertTriangle size={12} /> From account: {account.now.problem}
+            </p>
+          )}
           {hiddenNeeding > 0 && (
             <div className="flex items-center gap-2 flex-wrap">
               <p className="text-[11px] text-amber-300 flex items-center gap-1.5">
@@ -803,7 +829,7 @@ export function ConfirmPurchase({ cartItems, pantryItems, categoryName, totalOf,
           <button
             type="button"
             onClick={confirm}
-            disabled={busy || !draftReady || noPayerCount > 0 || open > 0 || unknown > 0 || badDates.size > 0 || badNumbers.size > 0 || Boolean(pricing.priced.problem) || Boolean(splitCheck?.problem) || lines.length === 0}
+            disabled={busy || !draftReady || noPayerCount > 0 || open > 0 || unknown > 0 || badDates.size > 0 || badNumbers.size > 0 || Boolean(pricing.priced.problem) || Boolean(splitCheck?.problem) || Boolean(account.now.problem) || lines.length === 0}
             className="w-full py-3 rounded-2xl bg-[var(--color-primary)] text-white font-bold flex items-center justify-center gap-2 disabled:opacity-40"
           >
             <Check size={18} /> {busy ? 'Saving…' : `Confirm purchase · ${money(total)}`}

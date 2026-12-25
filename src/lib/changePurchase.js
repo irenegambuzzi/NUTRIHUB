@@ -21,6 +21,7 @@
 import { PAID_BY_OPTIONS } from '../data/constants'
 import { PART_COLUMNS, SHARED } from './sharedParts'
 import { accountOf, hasAccountsOn, onMainAccounts, paymentsOf, paymentsText, piecesOf, splitPayments, toCents } from './accounts'
+import { MIXED } from './accountChoice'
 import { moneyText } from './decimal'
 import { parseLocalDate } from './week'
 
@@ -95,11 +96,13 @@ export function withAccounts(state, payments, receipt, accounts) {
   return { ...state, expenses: state.expenses.map((e) => ({ ...e, ...accountOf({ ...paid.get(e.id), day: e.expense_date, payer: e.paid_by }, accounts) })) }
 }
 
+export const payerOfAll = (expenses) => startPayer(expenses, expenses.map((e) => ({ value: e.paid_by }))) || MIXED
+
 // The account field of the panel starts on what paid the purchase now (the
 // state of lib/accountChoice.js): each payer's main account, one account, or
 // several with their amounts.
 export function purchaseChoice(receipt, accounts) {
-  const payer = startPayer(receipt, receipt.map((e) => ({ value: e.paid_by })))
+  const payer = payerOfAll(receipt)
   if (!receipt.some((e) => piecesOf(e).length)) return null
   if (onMainAccounts(receipt, accounts)) return { payer, list: [] }
   const paid = paymentsOf(receipt)

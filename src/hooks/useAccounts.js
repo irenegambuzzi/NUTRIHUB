@@ -13,10 +13,15 @@ import { CORRECTION, accountsStart, balancesOn, euroText, fromCents, toCents } f
 
 // The accounts: `accounts` as this device has them ([] before 035 or without
 // any), `ready` whether the table is there (true / false / null: not known
-// yet).
+// yet). The app reads them once, right after the login (AccountsReader in
+// App.jsx), so every form knows them before it opens and only follows.
 export function useAccounts() {
-  const state = moneyAccountStore.useRows()
+  const state = moneyAccountStore.useKnownRows()
   return useMemo(() => ({ accounts: state.missing ? [] : state.rows, ready: state.missing ? false : state.loaded ? true : null }), [state])
+}
+export function AccountsReader() {
+  moneyAccountStore.useRows()
+  return null
 }
 export const accountsNow = () => (moneyAccountStore.getSnapshot().missing ? [] : moneyAccountStore.getSnapshot().rows)
 

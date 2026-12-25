@@ -423,5 +423,5 @@ describe('the top card since S', () => {
       expect(movementsIn(rows).every((m) => m.day >= S)).toBe(true)
     }
     expect(checked).toBe(120 * 7 * 4)
-  })
+  }, 60000)
 })

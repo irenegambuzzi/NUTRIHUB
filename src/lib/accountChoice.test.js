@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addPayment, choiceOf, pickAccount, removePayment, resolveChoice, savedAccount, savedLines, typeAmount } from './accountChoice'
+import { MIXED, addPayment, choiceOf, pickAccount, removePayment, resolveChoice, savedAccount, savedLines, typeAmount } from './accountChoice'
 import { ACCOUNT_MISSING } from './accounts'
 
 // The "From account" of a form (plan 9U). Every name and amount is made up.
@@ -40,6 +40,11 @@ describe('what the field shows', () => {
     expect(ids(see(state))).toEqual(['Cash A'])
   })
 
+  it('an account chosen before the payer stays', () => {
+    const state = pickAccount(see(null, { payer: '' }), 0, 'Cash A', '')
+    expect(ids(see(state))).toEqual(['Cash A'])
+  })
+
   it('several accounts and another payer: empty, to be chosen again', () => {
     const state = choiceOf({ amount: 69.72, account_parts: [{ account_id: 'Vouchers', amount: 60 }, { account_id: 'Bank A', amount: 9.72 }] }, 'irene')
     expect(ids(see(state))).toEqual(['Vouchers', 'Bank A'])
@@ -54,13 +59,13 @@ describe('what the field shows', () => {
   })
 
   it('mixed payers: each on their own main account until one is chosen', () => {
-    const now = see(null, { payer: '', each: true })
+    const now = see(null, { payer: MIXED, each: true })
     expect(now).toMatchObject({ each: true, list: [], problem: '' })
     expect(savedLines(now, [{ cents: 100, payer: 'irene' }, { cents: 200, payer: 'joint' }], ACCOUNTS)).toEqual({ lines: [{}, {}], payments: null })
-    const one = see(pickAccount(now, 0, 'Cash A', ''), { payer: '', each: true })
+    const one = see(pickAccount(now, 0, 'Cash A', MIXED), { payer: MIXED, each: true })
     expect(one).toMatchObject({ each: false })
     expect(ids(one)).toEqual(['Cash A'])
-    expect(see(pickAccount(one, 0, '', ''), { payer: '', each: true })).toMatchObject({ each: true, list: [] })
+    expect(see(pickAccount(one, 0, '', MIXED), { payer: MIXED, each: true })).toMatchObject({ each: true, list: [] })
   })
 })
 

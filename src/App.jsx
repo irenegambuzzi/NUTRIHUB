@@ -1,6 +1,7 @@
 import { Routes, Route } from 'react-router-dom'
 import { Layout } from './components/layout/Layout'
 import { AuthGate } from './components/auth/AuthGate'
+import { AccountsReader } from './hooks/useAccounts'
 import { PlannerPage } from './pages/PlannerPage'
 import { ProfilesPage } from './pages/ProfilesPage'
 import { RecipesPage } from './pages/RecipesPage'
@@ -11,6 +12,7 @@ import { PantryPage } from './pages/PantryPage'
 export default function App() {
   return (
     <AuthGate>
+      <AccountsReader />
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<PlannerPage />} />

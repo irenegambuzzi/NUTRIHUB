@@ -63,7 +63,7 @@ describe('"Change purchase ▾" with accounts', () => {
 
   it('the field starts on what paid it now', () => {
     expect(purchaseChoice(receipt, ACCOUNTS)).toEqual({ payer: 'irene', list: [] })
-    expect(purchaseChoice([row('a', 5, 'irene', 'Bank A'), row('b', 6, 'joint', 'Joint bank')], ACCOUNTS)).toEqual({ payer: '', list: [] })
+    expect(purchaseChoice([row('a', 5, 'irene', 'Bank A'), row('b', 6, 'joint', 'Joint bank')], ACCOUNTS)).toEqual({ payer: 'mixed', list: [] })
     expect(purchaseChoice([row('a', 5, 'joint', 'Cash A')], ACCOUNTS)).toEqual({ payer: 'joint', list: [{ account_id: 'Cash A' }] })
     expect(purchaseChoice([row('a', 5, 'joint', 'Cash A'), row('b', 6, 'joint', 'Vouchers')], ACCOUNTS)).toEqual({ payer: 'joint', list: [{ account_id: 'Cash A', text: '5.00' }, { account_id: 'Vouchers', text: '6.00' }] })
     expect(purchaseChoice([row('a', 5, 'joint', null)], ACCOUNTS)).toBeNull()

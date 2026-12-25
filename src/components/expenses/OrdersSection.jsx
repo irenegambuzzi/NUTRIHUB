@@ -15,6 +15,7 @@ import { useOrders, createOrder, editOrder, linkedItemOf, markDurableArrived } f
 import { askBackOnTheWay, askCancelOrder, askRemoveOrder } from '../../hooks/orderActions'
 import { groupOrders, useOrderGroups } from '../../hooks/useOrderGroups'
 import { useFlow } from '../../hooks/useFlow'
+import { useAccounts } from '../../hooks/useAccounts'
 import { groceryStore, pantryStore } from '../../lib/stores'
 import { orderLock } from '../../lib/durable'
 import { localDateString } from '../../lib/expensePeriods'
@@ -292,14 +293,15 @@ export function OrdersSection({ person, onPerson, personOptions, shopById, categ
 // "Group orders": how many orders are ticked and what can be done with
 // them — "Group as one order" (a new group; then its sheet opens, to type
 // the order discount), and beside it one "Add to {group}" for each existing
-// group of the same store, date and payer (with its item names under it,
+// group of the same store, date, payer and account (with its item names under it,
 // as two groups can have the same label) — or why not. Each button does
 // only what it says. Every status can be grouped. When "Paid by" isn't on
 // Everyone, it says that some orders may be hidden.
 function GroupOrdersBar({ selected, orders, person, shopName, onDone, onGrouped }) {
   const [id, setId] = useState(() => crypto.randomUUID())
   const [busy, setBusy] = useState(false)
-  const plan = groupingPlan(selected, orders, shopName)
+  const { accounts } = useAccounts()
+  const plan = groupingPlan(selected, orders, shopName, accounts)
   const run = async (target) => {
     if (busy) return
     setBusy(true)

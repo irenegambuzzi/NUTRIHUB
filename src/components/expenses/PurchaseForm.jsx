@@ -62,6 +62,10 @@ import { addExpenseOnce } from '../../hooks/useExpenses'
 import { useShops } from '../../hooks/useShops'
 import { checkExpenseParts, refuseUnknownParts } from '../../hooks/useExpenseParts'
 import { checkNewItemUnits, useNewItemUnitsReady } from '../../hooks/useNewItemUnits'
+import { AccountField } from './AccountField'
+import { useAccountChoice } from '../../hooks/useAccountChoice'
+import { savedAccount, savedLines } from '../../lib/accountChoice'
+import { toCents } from '../../lib/accounts'
 
 // MONEY "Add expense": one receipt. On top the store, date and payer of
 // the whole purchase; below one row per item — name, the price as on the
@@ -97,6 +101,8 @@ import { checkNewItemUnits, useNewItemUnitsReady } from '../../hooks/useNewItemU
 // purchase once it is saved, never before (plan 9T, K320: hooks/
 // useFormPhotos.js); one row that is only an expense is a purchase of one line
 // when it has a photo.
+// "From account" (plan 9U): the payer's main account, another one, or several
+// with "+ Add payment", spread over the lines (lib/accounts.js splitPayments).
 export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCategory, renameCategory, moveCategory, deleteCategory, styleFor, onClose, partsReady = false, checkParts = checkExpenseParts, unitsReady, checkUnits = checkNewItemUnits, namesReady = false }) {
   // One id per form: pressing Save again after a dropped connection can't
   // save the purchase (or the expense) twice.
@@ -155,7 +161,8 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
   // Shared expense, checked again whenever a price or discount changes.
   const splitOn = ready === true && paidBy === SHARED
   const splitCheck = splitOn ? checkSplit(split, total) : null
-  const formProblem = !dateOk ? 'Fix the date first (DD/MM/YYYY).' : !paidBy ? PAYER_MISSING : problems.find(Boolean) || priced.problem || splitCheck?.problem || ''
+  const account = useAccountChoice({ day: dateOk ? date : '', payer: paidBy, totalCents: toCents(total) })
+  const formProblem = !dateOk ? 'Fix the date first (DD/MM/YYYY).' : !paidBy ? PAYER_MISSING : problems.find(Boolean) || priced.problem || splitCheck?.problem || account.now.problem || ''
 
   // Another payer than Shared: the parts typed are cleared (K11).
   const choosePayer = (value) => {
@@ -270,6 +277,7 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
       expenseDate: date,
       ...(shopsReady ? { shopId: shopId || null } : {}),
       ...(splitCheck?.parts ? { parts: splitCheck.parts } : {}),
+      account: savedAccount(account.now, account.accounts),
       afterFailure: failed.current,
     })
 
@@ -285,6 +293,7 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
       entryOf,
       priced,
       lineParts: splitCheck?.parts ? spreadParts(lines.map((l) => l.paid), splitCheck.parts) : null,
+      paidFrom: account.now.shown ? savedLines(account.now, lines.map((l) => ({ cents: toCents(l.paid), payer: paidBy })), account.accounts) : null,
     })
     return recordMoneyPurchase({ payload, restocked: lines.map((l) => l.target?.id).filter(Boolean), afterFailure: failed.current, photos: list })
   }
@@ -330,6 +339,7 @@ export function PurchaseForm({ expenseCategories, mainCategories, subsOf, addCat
             <PayerSelect value={paidBy} onChange={choosePayer} options={ACCOUNT_OPTIONS} label="Paid by" />
           </div>
         </div>
+        <AccountField choice={account} several showProblem={tried} />
         {splitOn && (
           <SharedPartsFields
             split={split}

@@ -17,6 +17,8 @@ import { groupDiscount, groupLabel, groupMembers, groupPreview } from '../../lib
 import { money } from '../../lib/pricing'
 import { orderGroupStore, orderStore } from '../../lib/stores'
 import { saveGroupDetails, takeOutOfGroup, ungroupOrders } from '../../hooks/useOrderGroups'
+import { AccountField } from './AccountField'
+import { useGroupAccount } from '../../hooks/useGroupAccount'
 
 // "Order group" (plan 9I): the orders that were one order at the store,
 // opened from an order card's tag in Orders or from the group's row in
@@ -72,7 +74,7 @@ function GroupForm({ group, members, label, onClose }) {
   const [dateValid, setDateValid] = useState(true)
   // The accounts, plus "Shared" only for a group that is Shared (plan 9P K216).
   const payerOptions = payerOptionsFor(group.paid_by)
-  const [paidBy, setPaidBy] = useState(() => startingPayer(group.paid_by))
+  const [picked, setPaidBy] = useState(() => startingPayer(group.paid_by))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -80,15 +82,17 @@ function GroupForm({ group, members, label, onClose }) {
   const parsed = typedProblem ? null : parseDiscount(discount)
   const preview = groupPreview(members, parsed)
   const paidTotal = Math.round(preview.rows.reduce((s, r) => s + r.paid, 0) * 100) / 100
-  const placeChanged = shopId !== (group.shop_id ?? '') || orderDate !== group.order_date || paidBy !== group.paid_by
+  // One account for the whole group (plan 9U, K335).
+  const { payer: paidBy, options, account, accountId, changed: accountChanged, name: accountText } = useGroupAccount({ group, members, orderDate, picked, payerOptions, totalCents: Math.round(paidTotal * 100) })
+  const placeChanged = shopId !== (group.shop_id ?? '') || orderDate !== group.order_date || paidBy !== group.paid_by || accountChanged
 
   const save = async () => {
     if (busy) return
-    const problem = typedProblem || (!shopId ? 'Choose the store of the order.' : !orderDate || !dateValid ? 'Fix the order date first (DD/MM/YYYY).' : !paidBy ? PAYER_MISSING : '')
+    const problem = typedProblem || (!shopId ? 'Choose the store of the order.' : !orderDate || !dateValid ? 'Fix the order date first (DD/MM/YYYY).' : !paidBy ? PAYER_MISSING : account.now.problem)
     setError(problem)
     if (problem) return
     setBusy(true)
-    const { error: failed } = await saveGroupDetails(group, members, { discount: parsed, place: { shop_id: shopId, order_date: orderDate, paid_by: paidBy } })
+    const { error: failed } = await saveGroupDetails(group, members, { discount: parsed, place: { shop_id: shopId, order_date: orderDate, paid_by: paidBy }, accountId })
     setBusy(false)
     if (failed) return setError(failed.message)
     onClose()
@@ -172,13 +176,15 @@ function GroupForm({ group, members, label, onClose }) {
           </div>
           <div>
             <Label>Paid by</Label>
-            <PayerSelect value={paidBy} onChange={(v) => { setPaidBy(v); setError('') }} options={payerOptions} label="Paid by" />
+            <PayerSelect value={paidBy} onChange={(v) => { setPaidBy(v); setError('') }} options={options} label="Paid by" />
           </div>
         </div>
+        <AccountField choice={account} />
         {placeChanged && (
           <p className="text-[11px] text-amber-300">
-            Saving changes the store, order date and payer of all {members.length} orders and of their expenses
-            {paidBy !== group.paid_by ? ` (paid by ${payerLabel(paidBy)})` : ''}.
+            Saving changes the store, order date{accountId === undefined ? ' and payer' : ', payer and account'} of all {members.length} orders and of their expenses
+            {paidBy !== group.paid_by ? ` (paid by ${payerLabel(paidBy)})` : ''}
+            {accountChanged && accountText ? ` (from ${accountText})` : ''}.
           </p>
         )}
       </div>

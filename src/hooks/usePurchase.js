@@ -17,6 +17,7 @@ import { dropFiles, photoRows, photosText, putPhotosOn, removePurchase } from '.
 import { cardIdOfLine, cardsOfPurchase, draftOfPurchase, keptText, newestInCart, retypeText } from '../lib/confirmDraft'
 import { confirmDraft } from '../lib/draftSync'
 import { hasAccountsOn } from '../lib/accounts'
+import { purchaseChoice } from '../lib/changePurchase'
 import { accountReason, accountsNow } from './useAccounts'
 
 // Every list that a confirmation or reopen changes, reloaded afterwards.
@@ -103,12 +104,16 @@ async function readPurchaseItems(tripId) {
   return { lines, itemIds, notes: itemIds.length ? await readNotesBefore(lines, itemIds) : null }
 }
 
-// What was typed for the whole purchase: its own row (day, store, coupon)
-// and its receipt photos. Required, like the lines.
+// What was typed for the whole purchase: its own row (day, store, coupon),
+// its receipt photos and, with accounts (plan 9U), what paid it when that
+// wasn't just the main account. Required, like the lines.
 async function readTyped(tripId) {
   const trip = must(await supabase.from('shopping_trips').select('*').eq('id', tripId).maybeSingle())
   const photos = must(await supabase.from('receipt_photos').select('id').eq('trip_id', tripId))
-  return { trip, photoIds: photos.map((p) => p.id) }
+  const accounts = accountsNow()
+  if (!hasAccountsOn(accounts, trip?.trip_date)) return { trip, photoIds: photos.map((p) => p.id) }
+  const paid = purchaseChoice(must(await supabase.from('expenses').select('*').eq('trip_id', tripId)), accounts)
+  return { trip, photoIds: photos.map((p) => p.id), account: paid?.list.length ? paid : null }
 }
 
 // After the Reopen of a SHOP purchase: the order of its cards, then its

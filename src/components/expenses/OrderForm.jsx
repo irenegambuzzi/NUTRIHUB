@@ -23,6 +23,11 @@ import { useFlow } from '../../hooks/useFlow'
 import { decimalProblem, moneyText, parseDecimal } from '../../lib/decimal'
 import { priceLines } from '../../lib/discounts'
 import { packField, packStartText, packTextFor } from '../../lib/packSize'
+import { AccountField } from './AccountField'
+import { useAccountChoice, usePayerOn } from '../../hooks/useAccountChoice'
+import { choiceOf, savedAccount } from '../../lib/accountChoice'
+import { accountName, toCents } from '../../lib/accounts'
+import { orderAccount } from '../../lib/orderGroups'
 
 // The order fields, for a new order or an existing one (`initial`).
 // onSubmit(values, ids) resolves to { error }; on failure the form keeps
@@ -54,6 +59,8 @@ import { packField, packStartText, packTextFor } from '../../lib/packSize'
 // order being edited is in an order group — its store, date and payer are
 // set on the group (K7), and its price before the order discount is what
 // the form edits.
+// "From account" (plan 9U, K335): one account per order (or order group),
+// and only orders of the same account are offered as the same order.
 export function OrderForm({
   group = null,
   initial,
@@ -118,8 +125,12 @@ export function OrderForm({
   const allOrders = groups.orders
   const { byId: shopById } = useShops()
   const shopName = (id) => shopById.get(id)?.name ?? null
-  const candidates = !initial && groups.ready ? joinCandidates(allOrders, { shopId, orderDate, paidBy }) : []
-  const offerKey = `${shopId}|${orderDate}|${paidBy}|${candidates.map((c) => c.key).join(',')}`
+  const { payer, options } = usePayerOn(orderDate, paidBy, payerOptions)
+  const accountStart = initial?.account_id ? choiceOf({ account_id: initial.account_id, amount: initial.price }, initial.paid_by) : null
+  const account = useAccountChoice({ start: accountStart, day: orderDate, payer, totalCents: toCents(orderTotal(price)), entry: initial?.account_id ? { account_id: initial.account_id, amount: initial.price } : null })
+  const accountId = savedAccount(account.now, account.accounts).account_id ?? null
+  const candidates = !initial && groups.ready ? joinCandidates(allOrders, { shopId, orderDate, paidBy: payer, accountId }, null, account.accounts) : []
+  const offerKey = `${shopId}|${orderDate}|${payer}|${accountId ?? ''}|${candidates.map((c) => c.key).join(',')}`
   const [joinPick, setJoinPick] = useState({ key: null, id: null })
   const joinId = joinPick.key === offerKey ? joinPick.id : candidates.length === 1 ? candidates[0].key : null
   const joining = candidates.find((c) => c.key === joinId) ?? null
@@ -137,7 +148,8 @@ export function OrderForm({
 
   const problem = () => {
     if (!itemName.trim()) return 'Give the order a name.'
-    if (!group && !paidBy) return PAYER_MISSING
+    if (!group && !payer) return PAYER_MISSING
+    if (!group && account.now.problem) return account.now.problem
     if (decimalProblem(price.total)) return `Total price: ${decimalProblem(price.total)}`
     if (withQuantity && decimalProblem(price.unit)) return `Unit price: ${decimalProblem(price.unit)}`
     if (withQuantity && decimalProblem(quantity)) return `Quantity: ${decimalProblem(quantity)}`
@@ -172,7 +184,9 @@ export function OrderForm({
         listPrice: priced.discount ? priced.list : null,
         discountKind: priced.discount?.kind ?? null,
         discountValue: priced.discount?.value ?? null,
-        paidBy,
+        paidBy: payer,
+        // Without any account the column may not be there: nothing is sent.
+        ...(account.accounts.length ? { accountId } : {}),
         categoryId: subId || mainId || null,
         expectedDate,
         expectedUntil,
@@ -234,8 +248,9 @@ export function OrderForm({
           <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface-soft)] p-2.5 text-[11px] space-y-0.5">
             <p className="text-[var(--color-text)]">
               {shopName(shopId) ?? 'No store'} · ordered {parseLocalDate(orderDate).toLocaleDateString('en-GB')} · paid by {PAID_BY_OPTIONS.find((o) => o.value === (paidBy || initial?.paid_by))?.label ?? (paidBy || initial?.paid_by)}
+              {account.now.shown && orderAccount(initial, account.accounts) ? ` from ${accountName(account.accounts, orderAccount(initial, account.accounts))}` : ''}
             </p>
-            <p className="text-[var(--color-text-muted)]">Store, date and payer are set on the order group.</p>
+            <p className="text-[var(--color-text-muted)]">Store, date{account.now.shown ? ', payer and account' : ' and payer'} are set on the order group.</p>
           </div>
         ) : (
           <>
@@ -358,9 +373,10 @@ export function OrderForm({
         {!group && (
           <div>
             <Label>Paid by</Label>
-            <PayerSelect value={paidBy} onChange={setPaidBy} options={payerOptions} label="Paid by" />
+            <PayerSelect value={payer} onChange={setPaidBy} options={options} label="Paid by" />
           </div>
         )}
+        {!group && <AccountField choice={account} />}
 
         {candidates.length > 0 && (
           <div className="rounded-2xl border border-[var(--color-border)] p-2.5 space-y-1" role="group" aria-label="Same order">

@@ -166,6 +166,12 @@ export function createTableStore({ name, table, columns = '*', query = (q) => q,
     return () => listeners.delete(listener)
   }
 
+  // Only follows the list: whoever needs it read calls useRows.
+  function watch(listener) {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  }
+
   const getSnapshot = () => state
 
   const store = {
@@ -177,6 +183,7 @@ export function createTableStore({ name, table, columns = '*', query = (q) => q,
     isFresh: () => applied > 0,
     subscribe,
     useRows: () => useSyncExternalStore(subscribe, getSnapshot, getSnapshot),
+    useKnownRows: () => useSyncExternalStore(watch, getSnapshot, getSnapshot),
     // Rows just saved or read by this device: shown at once, without
     // waiting for realtime (which then changes nothing). Like a realtime
     // change, they also go into every reload still reading, so a read that
