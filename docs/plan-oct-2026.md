@@ -55,7 +55,7 @@ Contents
      with durables, the search over all names of a card
    - 9T. MONEY photos apart from SHOP (K319–K325, decided 24/12, as built;
      no SQL)
-   - 9U. Accounts (K9, K257–K263, K328–K342, decided 25–26/12, as built; SQL
+   - 9U. Accounts (K9, K257–K263, K328–K343, decided 25–26/12, as built; SQL
      035): "From account" / "To account", balances, debts, corrections, vouchers
 10. Risks and decisions
 
@@ -106,6 +106,9 @@ toasts, code, comments, commit messages — is English.
   (`lib/payers.js`, plan 9P K216).
 - Phone first: tap targets ≥ 36 px (`min-h-9`), no horizontal scroll, inline
   rows rather than popups where the brief says "no popups".
+- This repo is public: real bank or wallet names, real balances and real income
+  are never written in this plan (nor real totals of a person or the household:
+  leftover, deposits). Write "the real balance", "€x" or made-up examples (9U K343).
 - Texts say "device", never "phone": the household uses computers, iPhones and an iPad (9P K240).
 
 **Finish every round with:** `npm test` (all green), `npm run lint`,
@@ -1646,9 +1649,9 @@ Subscription `688bfedf-…`, Entertainment `744f7d8e-…`, Car / Vehicle
   Milk & Plant Milk). "fragrance" / "fragranza" weak only in Perfume, and
   Laundry Fragrance has Coccolino and bucato phrases ("Fragranza
   Coccolino" → Laundry Fragrance; "Coccolino" alone stays Fabric Softener).
-- Family Support: remitly, western union, money transfer, moneygram,
-  kirim uang, transfer keluarga, invio denaro; "wise" weak. Removed from
-  Bank & Fee: remitly, western union, wise. Bank & Fee keeps commissione,
+- Family Support: money transfer, kirim uang, transfer keluarga, invio
+  denaro and the names of four money-transfer services (one of them weak).
+  Removed from Bank & Fee: three of those names. Bank & Fee keeps commissione,
   bonifico, canone conto, transfer fee… and gets "fee" (weak). Money sent
   plus its fee is one amount → Family Support.
 
@@ -6285,7 +6288,7 @@ keep working as before), no new offline queue.
   3. Orders: exactly as today ("History (N)" stays closed, "Where do I record a purchase?" stays closed).
   4. Expenses: title "Expenses", € chip, "Select", "Add expense", "Paid by" pills, "Set the store of several expenses…", the Add expense form when open, the charts ("By category" / "By store" + "Trend") FIRST, the filter chips row (K148), then the closed bar "Totals per category (N)" (inside: today's Totals card content), then the closed bar "Expenses (N)" (inside: "Sort by" + the expenses list, unchanged).
 
-  The € chips next to the titles "Income" and "Expenses" stay ALWAYS visible and keep following their pills exactly as today. Real October 2026 data: Expenses chip Everyone €2575.40, Irene €952.15, Akbar €1623.25, Shared €268.58; Income chip Everyone €4920.17, Irene €2858.51, Akbar €2061.66.
+  The € chips next to the titles "Income" and "Expenses" stay ALWAYS visible and keep following their pills exactly as today. Checked on the real October 2026 data (Expenses chip: Everyone, Irene, Akbar, Shared; Income chip: Everyone, Irene, Akbar).
 - **K153 + K162** Weeks of a month = calendar rows Monday–Sunday, cut to the month. The Month pill's TREND has one bar per row, labelled "Week 1", "Week 2", …; every day of the month is in exactly one bar. This fixes the defect where the last days of some months were in no bar (Nov 2026: 30/11; Feb 2026: 23–28/02; Mar 2026: 30–31/03; Aug 2026: 31/08). Filter chip of a week bar: "Week {n} · {first}–{last} {Mon}", or "Week {n} · {day} {Mon}" for a one-day week (e.g. "Week 1 · 1 Nov", "Week 2 · 2–8 Nov", "Week 6 · 30 Nov"). Tapping a week bar filters exactly those days. Verified examples:
   - Oct 2026 (1 Oct = Thursday): 1–4, 5–11, 12–18, 19–25, 26–31 → 5 bars
   - Nov 2026 (1 Nov = Sunday): 1, 2–8, 9–15, 16–22, 23–29, 30 → 6 bars
@@ -6312,14 +6315,14 @@ keep working as before), no new offline queue.
 - **K161** Tapping the period text opens the inline pickers (no popup) with "Show", and a small "This month" button to go back to the current period.
 - **K163** Four build prompts, each followed by an iPhone test: (1) closed bars + order + Month TREND weeks + K174 + plan; (2) the two "Sort by" buttons (K154–K158, K175), Expenses and Income; (3) periods (K159–K161, K160a–d, K173); (4) leftover (K164–K172). No SQL in any of them.
 - **K164** (B) The leftover is computed and only shown, never saved (no SQL). It is always right after late edits and the same on every device.
-- **K165** (B) Carried on: the leftover = the household's money at the end of the previous month, counting every month since the first month with data (October 2026). Example: Oct leftover €500, salaries on 5 Nov €1500 + €1400, €1000 left on 30 Nov → "Leftover from November 2026 · +€1000.00" in December.
+- **K165** (B) Carried on: the leftover = the household's money at the end of the previous month, counting every month since the first month with data (October 2026). Example: a leftover from October, two salaries on 5 Nov, €x left on 30 Nov → "Leftover from November 2026 · +€x" in December.
 - **K166** (C) No leftover line when the leftover is ≤ 0 (the month's own minus still shows in "This month").
-- **K167** (A) Top card: the line "Leftover from October 2026 · +€2344.77" (real October 2026) above the tiles; INCOME = only the income of the period; EXPENSES unchanged; BALANCE = leftover + income − expenses (the money really there); under BALANCE a grey "This month +€…" (the period's own result). Example November (made-up income €2900.00, expenses €2400.00): BALANCE +€2844.77, "This month +€500.00". The app doesn't track which money is spent first: leftover and income are one sum, and every expense reduces it.
-- **K168** (B) Both pills "Everyone": the household line + a grey breakdown per person, e.g. "Irene +€1906.36 · Akbar +€438.41" (real October; labels from PAID_BY_OPTIONS). Both pills on the same person: that person's leftover. Any other combination (different persons, or a Shared pill): no line. K168a: in the grey breakdown each person's amount is shown as it is, minus included; the main line follows K166.
-- **K169** (B) The leftover also shows in 3 Months, 6 Months, Year and the spans: the money at the end of the month before the span, always with its amount ("Leftover from October 2026 · +€2344.77"); BALANCE includes it; a grey "This range +€…" under it. Week: no leftover. A span starting in or before the first month with data: no leftover. Never add the leftover of each month inside a range (that counts the same money again).
+- **K167** (A) Top card: the line "Leftover from October 2026 · +€x" above the tiles; INCOME = only the income of the period; EXPENSES unchanged; BALANCE = leftover + income − expenses (the money really there); under BALANCE a grey "This month +€…" (the period's own result). Example November: income €500.00 above the expenses → BALANCE = the leftover + €500.00, "This month +€500.00". The app doesn't track which money is spent first: leftover and income are one sum, and every expense reduces it.
+- **K168** (B) Both pills "Everyone": the household line + a grey breakdown per person, e.g. "Irene +€x · Akbar +€y" (labels from PAID_BY_OPTIONS). Both pills on the same person: that person's leftover. Any other combination (different persons, or a Shared pill): no line. K168a: in the grey breakdown each person's amount is shown as it is, minus included; the main line follows K166.
+- **K169** (B) The leftover also shows in 3 Months, 6 Months, Year and the spans: the money at the end of the month before the span, always with its amount ("Leftover from October 2026 · +€x"); BALANCE includes it; a grey "This range +€…" under it. Week: no leftover. A span starting in or before the first month with data: no leftover. Never add the leftover of each month inside a range (that counts the same money again).
 - **K170** (A) No leftover line in the first month with data (October 2026).
 - **K171** (A) Text "Leftover from {Month YYYY}".
-- **K172** (C) The leftover is never in any chart (each chart equals its own tile). A thin bar in the top card: "Available €{leftover + income} · spent {p}%" (example: €5244.77, 46%).
+- **K172** (C) The leftover is never in any chart (each chart equals its own tile). A thin bar in the top card: "Available €{leftover + income} · spent {p}%".
 - **K173** (A) TREND follows the period on top: Week → days, Month → weeks (K153), 3 Months / 6 Months / Year / Last 12 months → months, longer → years.
 - **K174** Income "Received by" pills: the "Shared" pill is shown only when the period on screen (before the pill filter) has at least one income entry with received_by = 'shared'. If the "Shared" pill is selected (or remembered on the phone) and it is not shown, the pill becomes "Everyone" (the same way a tap on "Everyone" works, so the remembered value follows). The "Add income" form keeps "Shared" in "Received by". The Expenses / Orders "Paid by" pills don't change.
 - **K175** (A) The "Sort by period" chips are always the TREND bars of the period: Week → days, Month → weeks, 3/6 Months and Year → months, longer spans → years; plus "From"/"To" (this extends K156).
@@ -6340,7 +6343,7 @@ keep working as before), no new offline queue.
 - **K188** (A) The total is shown only while a filter is on (as today).
 - **K189** (A) Week keeps no "This week" button (as built).
 - **K190** (A) The light-theme colour values stay (as built).
-- **K191** (B) The income amounts in the income list (inside "Income (N)", e.g. "+€1200.00") use the strong green token of K181 instead of the pale green.
+- **K191** (B) The income amounts in the income list (inside "Income (N)", e.g. "+€x") use the strong green token of K181 instead of the pale green.
 - **K192** (C) In a running period, a month after the current month gets a TREND bar (and its "Sort by period" chip, K175) only when that section has data in it. Example on 12/11/2026, Q4 2026, an expense dated 20/12/2026 €9.00 → Expenses TREND bars Oct, Nov, Dec and a "Dec 2026" chip; the Income TREND (no December income) still Oct, Nov. Without such data: no Dec bar (as built).
 - **K193** (A) New order of work (decided 15/11; replaces "Next rounds (decided 01/11)" item 5 and the order in 9F/9K):
   1. MONEY display round (this prompt and its iPhone test).
@@ -6676,7 +6679,7 @@ answered.
    are written under `:root[data-theme="light"]` and do nothing today.
    Options: (a) as built; (b) leave the light values out until a light
    theme exists. Suggestion: (a).
-3. The amounts in the income list ("+€1200.00" inside "Income (N)") keep
+3. The amounts in the income list ("+€x" inside "Income (N)") keep
    the pale green `#7FDB92` (K181 names only the tile and the chip).
    Options: (a) leave them; (b) the same strong green. Suggestion: (b).
 4. A future-dated entry in a running period (e.g. an expense dated
@@ -6723,13 +6726,13 @@ total inside the open "Expenses" bar).
 **The top card** (Money → top card under the period bar), top to bottom,
 when a leftover line is shown:
 
-| What | Exact text (examples of the fixture) | Look |
+| What | Exact text (€x: an amount) | Look |
 |---|---|---|
-| The line, above the tiles | `Leftover from October 2026 · +€1400.00` | small bold, normal text colour; the amount in the strong green token (K181) |
-| The breakdown (household only), under it | `{label} +€860.00 · {label} +€540.00` (labels from PAID_BY_OPTIONS, the two persons) | very small grey; each amount in the K181 colour: plus green, minus red (`−€50.00`), €0.00 normal |
-| The three tiles | INCOME `€2900.00` (green), EXPENSES `€2400.00` (orange), BALANCE `+€1900.00` (= leftover + income − expenses; green / red / normal) | unchanged look |
-| Under BALANCE | `This month +€500.00` (Month pill) or `This range +€500.00` (other periods) | very small grey; the amount in the K181 colour (`This month €0.00` normal) |
-| The bar, under the tiles | a thin bar (orange fill = spent, up to full) and under it `Available €4300.00 · spent 56%` | very small grey; red token (and a full bar) when the % is over 100 |
+| The line, above the tiles | `Leftover from October 2026 · +€x` | small bold, normal text colour; the amount in the strong green token (K181) |
+| The breakdown (household only), under it | `{label} +€x · {label} +€y` (labels from PAID_BY_OPTIONS, the two persons) | very small grey; each amount in the K181 colour: plus green, minus red (`−€50.00`), €0.00 normal |
+| The three tiles | INCOME `€x` (green), EXPENSES `€x` (orange), BALANCE `+€x` (= leftover + income − expenses; green / red / normal) | unchanged look |
+| Under BALANCE | `This month +€x` (Month pill) or `This range +€x` (other periods) | very small grey; the amount in the K181 colour (`This month €0.00` normal) |
+| The bar, under the tiles | a thin bar (orange fill = spent, up to full) and under it `Available €x · spent {p}%` | very small grey; red token (and a full bar) when the % is over 100 |
 | The K4 note (person pill with Shared expenses without parts) | unchanged text | under the bar |
 
 Without a leftover line: no line, no breakdown, BALANCE = income − expenses
@@ -6773,7 +6776,7 @@ chip next to "Expenses" (pill, border, `text-xs` mono bold), orange. Money
 `1 entry · €30.00`, green token. Only while a filter is on. The chips row
 under the charts: the chips and "Clear filters" only.
 
-**K191.** Money → Income → "Income (N)" open → each amount (`+€1200.00`)
+**K191.** Money → Income → "Income (N)" open → each amount (`+€x`)
 in the plain list and in the cards: the strong green token (was `#7FDB92`).
 
 **K192.** `viewBuckets(view, now, dates)`: a month after this month (inside
@@ -6885,15 +6888,15 @@ K198 B. Parts F–G: the read-only queries and the test labels.
 - **K210** Option 1: a 4th payer "Joint" (label "Joint" through PAID_BY_OPTIONS) for the household's shared costs, paid from its shared bank account; deposits into it are TRANSFERS (never an expense, never income). Until accounts start (9U) every pill stands for one real account; from that day on a payer is only whose cost it is, may have several accounts, and "From account" says which one paid. Personal use of it = an expense "Paid by Joint" + a transfer back from that person; a person's own money that lands in it and is moved out again = not recorded. The transfer screen is designed before prompt 2.
 - **K211** October 2026 is not changed; the shared-account rules apply from November 2026.
 - **K212** The shared account holds only shared money; personal use is paid back (at least the same amount); personal money that lands in it is moved to the person's own account.
-- **K213** "Aptamil Nutribio 1 infant formula" 14/11 €19.52 is personal (Akbar, a donation): its line becomes Paid by Joint and the €20 of 14/11 a transfer Akbar → Joint; "Almond & sesame bar" €0.48 is not personal.
+- **K213** "Aptamil Nutribio 1 infant formula" 14/11 €19.52 is personal (Akbar, a donation): its line becomes Paid by Joint and the deposit of 14/11 a transfer Akbar → Joint; "Almond & sesame bar" €0.48 is not personal.
 - **K214** (A2-1 = a) Confirm with cards in the database cart that the screen doesn't show: stop, show them, confirm nothing; the household checks and presses again. Built in prompt 1.
-- **K215** Facts (16/11): the two Shared purchases of 14/11 (Lidl 36 expenses + Iper Coop 4; €111.05 + €35.76 = €146.81) were paid from the shared account and are changed to Joint by hand after prompt 3; deposits Akbar €300 (13/11) + €20 (14/11), Irene €300 (13/11); the shared account held €35.67 on 31/10/2026 and €525.67 on 16/11/2026 (the household's figure; a gap with the app comes from entries not recorded yet, which the household adds).
+- **K215** Facts (16/11): the two Shared purchases of 14/11 (Lidl 36 expenses + Iper Coop 4) were paid from the shared account and are changed to Joint by hand after prompt 3; deposits Akbar (13/11 and 14/11), Irene (13/11); the real balance of the shared account on 31/10/2026 and on 16/11/2026 is the household's figure (a gap with the app comes from entries not recorded yet, which the household adds).
 - **K216** (A) "Shared" is not used for new data: forms offer Irene / Akbar / Joint; the Money "Shared" pill shows only in a period with Shared expenses (today only 27/10/2026 "SPESE CONDOMINIO"), like K174; an existing Shared expense keeps "Shared" in its "Edit expense". K216a: income "Received by" offers Irene / Akbar / Joint; the Joint income pill only with Joint income (K174 rule). Built in prompt 2.
 - **K217** (a) No default payer: saving waits until a payer is chosen (in "Confirm purchase" one tap on "Paid by (everything)"). Data 1–15/11: Irene 92 expenses, Akbar 15, shared account 40. Built in prompt 2.
 - **K218** (b) the shared account's starting balance is a "Starting balance" (stored as a transfer from no one to Joint), NEVER income: not in the INCOME tile, chip, charts or income list; it counts in the Joint pill's BALANCE and in the household's money (BALANCE, leftover). Income = only money really earned.
-- **K219** (Version 2) the starting balance is €52.48 dated 01/11/2026, computed so the Joint pill equals the real Revolut balance of 16/11/2026 (€525.67): 525.67 − 300.00 − 20.00 − 300.00 + 146.81 = 52.48. The €16.81 gap (unrecorded movements) is absorbed in it on purpose; nothing is searched. Recompute with the real balance if the shared account moves before it is recorded: S = Revolut balance − deposits recorded + Joint expenses recorded (+ transfers out).
+- **K219** (Version 2) the starting balance is €x dated 01/11/2026, computed so the Joint pill equals the real balance of 16/11/2026: that balance − the deposits recorded + the Joint expenses recorded. The gap (unrecorded movements) is absorbed in it on purpose; nothing is searched. Recompute with the real balance if the shared account moves before it is recorded: S = the real balance − deposits recorded + Joint expenses recorded (+ transfers out).
 - **K220** (process) prompt 2 started with a read-only analysis (`tmp-export/joint-readonly-report.md`).
-- **K221** (b) a person's transfers out are NOT in the EXPENSES tile. The tile, the € chip, every chart, Totals per category and the list keep expenses only. A grey line `Transfers · {label} −€320.00` (the account's net transfers in the period, signed; amount coloured by K181/K194: plus green, minus red, €0.00 normal; shown when the account has at least one transfer in the period). BALANCE includes them.
+- **K221** (b) a person's transfers out are NOT in the EXPENSES tile. The tile, the € chip, every chart, Totals per category and the list keep expenses only. A grey line `Transfers · {label} −€x` (the account's net transfers in the period, signed; amount coloured by K181/K194: plus green, minus red, €0.00 normal; shown when the account has at least one transfer in the period). BALANCE includes them.
 - **K222** (b) the Income "Received by" pill "Joint" shows when the period (before the pill filter) has Joint income OR a transfer to or from Joint OR a Joint Starting balance (this widens K216a). A chosen hidden one → Everyone (the K174 way). Both pills on the same ACCOUNT (Irene, Akbar or Joint) = that account's card; `leftoverScope` accepts the three accounts.
 - **K223** (a) "Available" and "This month" / "This range" include transfers and the Starting balance; "spent" = the EXPENSES tile. The existing rules stay: "This month" / "This range" only with a leftover line; the bar only for the allowed pill combinations and a > 0; red when spent > available in cents (K198).
 - **K224** (a) the household leftover breakdown is "Irene … · Akbar … · Joint …"; Joint only when its amount is not €0.00 (in cents); the parts add up to the line.
@@ -6906,8 +6909,8 @@ K198 B. Parts F–G: the read-only queries and the test labels.
 - **K231** the "Add transfer" form and its texts as in report Part C.3 / C.4, with K229 (b).
 - **K232** (process) build prompt 2 written in chat 9; its report, SQL check and test go to the next chat.
 - **K233** (18/11; Kata ragu 1 = b) "Joint's money before day D" = income received by Joint − expenses paid by Joint + transfers into Joint − transfers out of Joint + Joint starting balances, every row dated before D (cents; the Joint card's leftover sum without K166, every period kind). The Income "Received by" pill "Joint" shows by K222 OR when Joint's money before the period's first day is not €0.00 — every period kind, Week too. While that money is not known (rows not read, offline, a failed read): the pill only by K222, but a chosen (or remembered) "Joint" is never reset; known and hidden → "Everyone" the K174 way (remembered). The transfers table missing (before 033) = no transfers (known). Nothing else of the top card changes (Week: no leftover, no "This month", no bar, K169; K166 on the Joint card).
-- **K234** (18/11; Kata ragu 2 = b) Money → Transfers `Joint now €…` = Joint's money before the day after the period's last day (every Joint row up to and including the period's end; future-dated rows of a running period count, K192). Every period kind, Week too; not affected by the person pills; shown also ≤ 0 (`Joint now −€74.33`), same look; hidden while not known. It no longer follows the Joint card's BALANCE.
-- **K235** (18/11; A) the Money "Shared" pill stays by data (K216): shown in a period with a Shared expense. November 2026 shows it today because the two 14/11 purchases (40 expenses, €146.81) are still Shared; it goes by itself once they are changed to Joint (the household's manual step after prompt 3). No date rule; nothing to build.
+- **K234** (18/11; Kata ragu 2 = b) Money → Transfers `Joint now €…` = Joint's money before the day after the period's last day (every Joint row up to and including the period's end; future-dated rows of a running period count, K192). Every period kind, Week too; not affected by the person pills; shown also ≤ 0 (`Joint now −€x`), same look; hidden while not known. It no longer follows the Joint card's BALANCE.
+- **K235** (18/11; A) the Money "Shared" pill stays by data (K216): shown in a period with a Shared expense. November 2026 shows it today because the two 14/11 purchases (40 expenses) are still Shared; it goes by itself once they are changed to Joint (the household's manual step after prompt 3). No date rule; nothing to build.
 - **K236** (A) The "Paid by" choice of "Change purchase ▾" is a select (the existing PayerSelect, like "Edit expense"), label "Paid by", options Irene / Akbar / Joint only. It starts on the payer when every expense of the purchase has the same one of the three. Shared, or mixed payers → it starts on "Choose…" with a grey line under it: `Now: Shared — its parts are cleared when you save.` / `Now: Irene (3) · Akbar (2)` (labels from PAID_BY_OPTIONS in their order; counts = expenses; when a Shared part exists in a mixed purchase, ` — its parts are cleared when you save.` is added). Save without a choice: `Choose who paid.` (the existing text).
 - **K237** Texts (exact; singular with 1: "1 expense"). Button `Change purchase ▾`. Choices `Store` · `Date` · `Paid by`. Every save button `Save for the whole purchase`, next to `Cancel`. Store: today's sheet content moved inline — "Bought at" (ShopPicker), the grey line `Purchase of {DD/MM/YYYY}: the store changes for all {n} of its expenses, in every budget category.`; saved by today's setTripShop unchanged (its toast "Store changed for {n} expense(s) of this purchase" + Undo); the store is not part of change_purchase. Date: DateField labelled `Date`, starting on the purchase date; grey line `All {n} expenses of this purchase move to this day.` (n = 1: `The 1 expense of this purchase moves to this day.`); invalid date: `Fix the date first (DD/MM/YYYY).` Paid by: grey line `All {n} expenses of this purchase get this payer.` (n = 1: `The 1 expense of this purchase gets this payer.`). Toasts with Undo (TOAST_WITH_ACTION_MS = 20 s): `Date changed for {n} expenses of this purchase · {DD/MM/YYYY}` and `Paid by changed for {n} expenses of this purchase · {label}`. Guard: `This purchase changed meanwhile (on another device?) — open it again. Nothing was changed.` Before 034 (function missing): `This needs the database update supabase/034_change_purchase.sql` in the panel's red line for Date and Paid by; Store keeps working. Offline: `You're offline — this needs a connection.` (nothing queued). Failed save: `Couldn't save — check your connection.` + Retry; the panel keeps what was chosen. n = ALL expenses of the purchase (merged ones included), also when a category filter or a person pill shows only part of it. Saving the value it already has → nothing sent, the panel closes, no toast. A purchase whose expenses have different dates (one edited by hand): the date choice starts on shopping_trips.trip_date and the save puts every expense on the new date (one date per purchase, K205).
 - **K238** (18/11; Kata ragu 1 of prompt 3 = a) 034 stays strict about the parts: a Shared expense needs both parts (each 0 or more), any other payer none. Decided with data: a read-only query of 18/11 found 418 expenses that belong to a purchase and 0 that break this rule; after K216 and the household's manual step a (the two 14/11 purchases to Joint) such a purchase can practically not appear; if one does, the change is only refused and nothing is lost. 034 was run as written.
@@ -7129,8 +7132,8 @@ K4 note; its pill = its own expenses whole.
 − Tout + S; "This month" / "This range" (only with a leftover line) = I −
 E + Tin − Tout + S; Available = L + I + Tin − Tout + S, spent = E; grey
 lines under the tiles `Transfers · {label} ±€…` (net, K181 colours) and
-`Starting balance · Joint +€52.48`. Household: BALANCE = L + I − E + S;
-grey `Starting balance · Joint +€52.48`; no transfer line. Other pill
+`Starting balance · Joint +€x`. Household: BALANCE = L + I − E + S;
+grey `Starting balance · Joint +€x`; no transfer line. Other pill
 combinations: as before. Week: the transfers / starting balance in
 BALANCE with their grey lines, no leftover, no "This month", no bar. The
 leftover of an account counts its transfers and starting balances before
@@ -7142,7 +7145,7 @@ before. Never in a chip, chart, Totals per category, TREND, list, filter
 total or Select.
 
 **Money → Transfers** (between Income and Orders): title "Transfers",
-button "+ Add transfer" (36 px), grey `Joint now €525.67` (Joint's BALANCE
+button "+ Add transfer" (36 px), grey `Joint now €x` (Joint's BALANCE
 at the end of the period on screen as the Joint card computes it; hidden
 while not known), the ClosedBar "Transfers (N)" (closed at every mount,
 kept through period / pill changes); open: the period's transfers newest
@@ -7164,12 +7167,12 @@ the card's red line, in this order: `Choose where the money came from.` ·
 `Choose where the money went.` · `"From" and "To" must be different.` ·
 `Enter the amount.` · `Enter an amount above 0, like 300 or 19,52.` · `Fix
 the date first (DD/MM/YYYY).` · `A transfer can't be after today.` ·
-`Joint already has a starting balance (€52.48 on 01/11/2026). Change that
+`Joint already has a starting balance (€x on 01/11/2026). Change that
 one instead.` Offline: the toast `You're offline — this needs a
 connection.` (nothing queued); a failed save `Couldn't save — check your
 connection.` + Retry; a missing table the 033 notice; the card keeps what
 was typed. Toasts with Undo (20 s): `Transfer saved · {From} → {To} ·
-€300.00` (Undo deletes it), `Starting balance saved · Joint · €52.48`,
+€x` (Undo deletes it), `Starting balance saved · Joint · €x`,
 `Transfer changed` (Undo puts the old values back), `Transfer deleted`
 (Undo puts the same row back, same id).
 
@@ -7184,17 +7187,17 @@ SELECT has 16 rows, each "ok"; last line `-- End of 033`.
 
 **Tests: 2656 → 2708 (141 → 143 files).** New `lib/transfers.test.js`
 (22: the payer kinds, PEOPLE / part columns with Joint present, Joint's
-pill €146.81, K225 / K216 helpers, the form texts in order, the six
+pill, K225 / K216 helpers, the form texts in order, the six
 directions, K229, rounding, row texts and toasts, the period's rows, every
-card of section 5 — Joint +€525.67, the two people +€893.16 / +€3798.00,
-Everyone +€5216.83 with This month, Available and the grey lines —,
-December +€5216.83 = the three accounts, October unchanged, the K228
+card of section 5 — Joint, the two people,
+Everyone with This month, Available and the grey lines —,
+December = the three accounts, October unchanged, the K228
 example, other combinations, Week, Year 2026, transfers not known). New
 `components/moneyJoint.render.test.jsx` (24: the four cards on screen with
-K181 colours, a mixed card +€3901.19, the € chips and Totals / TREND
-€625.25, December, not read / offline, the pills and their wrap, the
+K181 colours, a mixed card, the € chips and Totals / TREND,
+December, not read / offline, the pills and their wrap, the
 October Shared pill and its parts €100.00 / €168.58, K222 on and off, the
-Transfers section, before 033 (+€5164.35), add / failed / missing table /
+Transfers section, before 033, add / failed / missing table /
 offline / starting balance / K229 / edit / delete with Undo, "Add income"
 K217). `supabase/migrations.test.js` (+7, block "033": the file's shape,
 the guard without 032, "joint" before 033 and through
@@ -7222,13 +7225,13 @@ put back → 5; the K222 rule off → 3.
 answered.
 
 1. December without any Joint movement: K222 hides the "Received by: Joint"
-   pill, so the Joint card (`Leftover from November 2026 · +€525.67`, section
-   5) can't be opened; only `Joint now €525.67` shows. Options: (a) as built;
+   pill, so the Joint card (`Leftover from November 2026 · +€x`, section
+   5) can't be opened; only `Joint now €x` shows. Options: (a) as built;
    (b) the Joint pill also when Joint's leftover before the period isn't
    €0.00; (c) always. Suggestion: (b).
 2. `Joint now` follows the Joint card, which has no leftover in Week (K169)
-   and hides a leftover ≤ 0 (K166): Week 9–15 Nov shows `Joint now €473.19`
-   (620.00 − 146.81) while the account holds €525.67. Options: (a) as built;
+   and hides a leftover ≤ 0 (K166): Week 9–15 Nov shows `Joint now` without
+   the starting balance, less than the account holds. Options: (a) as built;
    (b) `Joint now` = every Joint row up to the end of the period (in every
    pill, also ≤ 0); (c) hide it in Week. Suggestion: (b).
 
@@ -7255,7 +7258,7 @@ storage, no new offline queue. No other screen, text or number changed.
 kind; the K233 pill rule; `jointNow` = K234), `hooks/useLeftover.js`
 (comment), `components/expenses/TransfersSection.jsx` (comment of
 `jointNow`), `lib/jointNovember.fixture.js` (fixture B: `JOINT_600`, a
-made-up Joint expense €600.00 on 20/11/2026). Tests: `lib/transfers.test.js`,
+made-up Joint expense on 20/11/2026, more than Joint holds). Tests: `lib/transfers.test.js`,
 `components/moneyJoint.render.test.jsx`,
 `components/moneyLeftover.render.test.jsx`.
 
@@ -7281,21 +7284,21 @@ read again when the connection comes back (as `useLeftoverRows` did).
   expenses and income + every transfer, the day after the period's last
   day)`. Hidden while the rows before the period, the transfers, the
   period's expenses or its income are not known. A minus shows as `Joint
-  now −€74.33` (the existing look).
+  now −€x` (the existing look).
 
-**Section 5 numbers** (fixtures only): October 2026 hidden / `Joint now
-€0.00`; November shown (K222) / €525.67; Week 2–8 Nov shown (K233, €52.48
-before 02/11) / €52.48; Week 9–15 Nov shown (K222) / €525.67 (was
-€473.19); Week 16–22 Nov shown (K233) / €525.67 (was €0.00); December
-(today in December) shown (K233) / €525.67, both pills Joint: `Leftover
-from November 2026 · +€525.67`, €0.00, €0.00, +€525.67, `This month €0.00`
-(normal colour), `Available €525.67 · spent 0%`. Fixture B: November
-Joint/Joint BALANCE −€74.33 and `Joint now −€74.33`; December no leftover
-line on the Joint card (K166), the pill shown, `Joint now −€74.33`. Every
-November card of prompt 2 unchanged.
+**Section 5 checks** (€x: the real balance on 16/11/2026): October 2026 hidden /
+`Joint now €0.00`; November shown (K222) / €x; Week 2–8 Nov shown (K233: the
+starting balance is before 02/11) / the starting balance; Week 9–15 Nov shown
+(K222) / €x (was without the starting balance); Week 16–22 Nov shown (K233) /
+€x (was €0.00); December (today in December) shown (K233) / €x, both pills
+Joint: `Leftover from November 2026 · +€x`, €0.00, €0.00, BALANCE +€x, `This
+month €0.00` (normal colour), `Available €x · spent 0%`. Fixture B: November
+Joint/Joint BALANCE and `Joint now` the same minus amount; December no leftover
+line on the Joint card (K166), the pill shown, `Joint now` still that minus
+amount. Every November card of prompt 2 unchanged.
 
 **Tests: 2708 → 2723 (143 files, unchanged).** `lib/transfers.test.js` (+6:
-fixture A before each day; the six periods of section 5; fixture B −€74.33;
+fixture A before each day; the six periods of section 5; fixture B below zero;
 December Joint/Joint; fixture B November BALANCE = `Joint now` and no
 December line; only Joint's rows count, the table missing = no transfers).
 `components/moneyJoint.render.test.jsx` (+9: Month November / October;
@@ -7535,12 +7538,11 @@ other function, policy, grant and row unchanged; anon and a stranger
 (42501); a: 13 expenses €40.41 15/11 → 13/11 through the app's
 `readPurchase` / `changePurchase`, the photos too, amounts and payer
 unchanged, the toast, Undo back to 15/11 and the photo on 16/11, November
-€90.41 / €60.41 unchanged; b: → 28/10: November €90.41 → €50.00 and
-€60.41 → €20.00, October €150.00 → €190.41 and €100.00 → €140.41,
-December leftover €3359.59 / €1839.59 unchanged, Undo exact; c: Lidl 36
-expenses €111.05 and Iper Coop 4 expenses €35.76, parts €73.40 / €73.41 →
-Joint: pills Joint €0.00 → €146.81, Irene €529.76 → €456.36, Akbar
-€698.66 → €625.25, Everyone €1228.42, Shared gone; Undo of each → the
+(household and payer) unchanged; b: → 28/10: November goes down and October
+up by the purchase, for the household and for its payer, the December
+leftover unchanged, Undo exact; c: Lidl 36 expenses and Iper Coop 4
+expenses, with parts → Joint: pills Joint up from €0.00 by both purchases,
+Irene and Akbar down by their parts, Everyone unchanged, Shared gone; Undo of each → the
 exact parts, Shared back; d: mixed 3 + 2 → Joint → Undo exact, the payer
 empty again; e: K208 + `reopen_shopping_trip` → the cards in the cart on
 Joint, chosen; f: the guard (a date changed, a row added, through the app
@@ -7584,21 +7586,21 @@ Test of Update round prompt 3 done 18/11/2026 (computer and iPhone): all OK.
 
 Done on the computer, each after an "Export JSON", with the expected numbers checked on screen.
 
-- **a.** Money → Expenses → the two purchases of 14/11/2026 paid from the shared account (Lidl, 36 expenses, €111.05; Iper Coop, 4 expenses, €35.76; K215) → "Change purchase ▾" → "Paid by" → Joint. Money, November 2026, "Paid by" pills: Irene €529.76 → €456.36, Akbar €698.66 → €625.25, Joint €0.00 → €146.81, Everyone €1228.42 unchanged; the "Shared" pill is gone (K235).
-- **b.** Money → Transfers → "Add transfer": Akbar → Joint €300.00 (13/11/2026), Akbar → Joint €20.00 (14/11/2026; the Aptamil, K213), Irene → Joint €300.00 (13/11/2026).
-- **c.** "Starting balance" Joint €52.48 on 01/11/2026 (K219; the shared account had no movement after 16/11/2026, still €525.67).
+- **a.** Money → Expenses → the two purchases of 14/11/2026 paid from the shared account (Lidl, 36 expenses; Iper Coop, 4 expenses; K215) → "Change purchase ▾" → "Paid by" → Joint. Money, November 2026, "Paid by" pills: Irene and Akbar down by their parts, Joint up from €0.00 by both purchases, Everyone unchanged; the "Shared" pill is gone (K235).
+- **b.** Money → Transfers → "Add transfer": the deposits of K215: Akbar → Joint (13/11/2026), Akbar → Joint (14/11/2026; the Aptamil, K213), Irene → Joint (13/11/2026).
+- **c.** "Starting balance" Joint €x on 01/11/2026 (K219; the shared account had no movement after 16/11/2026: still the same real balance).
 - **d.** The purchase of 15/11/2026 (paid by Irene, €40.41, 13 expenses) → "Change purchase ▾" → "Date" → 11/11/2026. 11/11 is the household's best guess, still to be checked against the receipt; if wrong, change it again the same way (a date in another month moves money between months: ask first).
 
 Seen on screen 19/11/2026 (Money → Month November 2026; both pills, "Paid by" and "Received by", on the same account):
 
 | Card | Leftover | INCOME | EXPENSES | Grey lines | BALANCE | This month | Available · spent |
 |---|---|---|---|---|---|---|---|
-| Joint | none (K166) | €0.00 | €146.81 | Transfers · Joint +€620.00; Starting balance · Joint +€52.48 | +€525.67 (= the shared account) | none | €672.48 · 22% |
-| Akbar | October +€438.41 | €1400.00 | €625.25 | Transfers · Akbar −€320.00 | +€893.16 | +€454.75 | €1518.41 · 41% |
-| Irene | October +€1906.36 | €2648.00 | €456.36 | Transfers · Irene −€300.00 | +€3798.00 | +€1891.64 | €4254.36 · 11% |
-| Everyone | October +€2344.77 (Irene +€1906.36 · Akbar +€438.41) | €4048.00 | €1228.42 | Starting balance · Joint +€52.48 | +€5216.83 | +€2872.06 | €6445.25 · 19% |
+| Joint | none (K166) | €0.00 | €x | Transfers · Joint +€x; Starting balance · Joint +€x | +€x (= the real balance of the shared account) | none | €x · {p}% |
+| Akbar | October +€x | €x | €x | Transfers · Akbar −€x | +€x | +€x | €x · {p}% |
+| Irene | October +€x | €x | €x | Transfers · Irene −€x | +€x | +€x | €x · {p}% |
+| Everyone | October +€x (Irene +€x · Akbar +€x) | €x | €x | Starting balance · Joint +€x | +€x (= the three cards together) | +€x | €x · {p}% |
 
-Money → Transfers: `Joint now €525.67` in Month November 2026 and in Week 9–15 Nov and 16–22 Nov; "Transfers (4)"; the Income pill "Received by: Joint" shows (K222). The period choices never offer a month that has not started (as wanted), so the December leftover (+€5216.83 = Irene +€3798.00 · Akbar +€893.16 · Joint +€525.67) is checked only by the tests of prompts 2 and 2b until December comes.
+Money → Transfers: `Joint now €x` (the real balance) in Month November 2026 and in Week 9–15 Nov and 16–22 Nov; "Transfers (4)"; the Income pill "Received by: Joint" shows (K222). The period choices never offer a month that has not started (as wanted), so the December leftover (= Irene · Akbar · Joint) is checked only by the tests of prompts 2 and 2b until December comes.
 
 ### Update round prompt 3c as built (19/11; text and plan only, no SQL)
 
@@ -8099,12 +8101,12 @@ and 390 px: the page can't be moved sideways; not on an iPhone.
 
 ---
 
-### 9U. Accounts (K9, K257–K263, K328–K342, decided 25–26/12, as built; SQL 035)
+### 9U. Accounts (K9, K257–K263, K328–K343, decided 25–26/12, as built; SQL 035)
 
 **Goal.** MONEY knows which account the money left or arrived in, so that
 BALANCE is what the bank says. "Paid by" stays *whose cost it is*; new is "From
 account" (income: "To account"), *which account it moved*. Next decision number:
-**K343**.
+**K344**.
 
 **The start.** S = the earliest `opening_date` of all accounts, always read from
 the data, never written in the code. A row dated before S has no account, changes
@@ -8151,8 +8153,8 @@ the app. Code, SQL, tests and this plan only say "Bank A", "Wallet A", "Cash A",
   there are is only a yellow line; a balance that isn't 0 is normal and never
   warned about; today's balances don't count rows dated later.
 - **K332** The owner of an account stays once an entry uses it (before that:
-  K342). Moving it = a new account, a transfer of
-  the rest, and archiving the old one (only at €0.00, never a main account).
+  K342). Moving it = a new account, a transfer of the rest, and archiving the
+  old one (only at €0.00, never a main account).
 - **K333** "Vouchers expired": part or all of the balance, no expense, no
   correction, its own label EXPIRED.
 - **K334** Corrections are no expense and no income. Per calendar month, minus and
@@ -8200,6 +8202,12 @@ the app. Code, SQL, tests and this plan only say "Bank A", "Wallet A", "Cash A",
   - An account in use is only archived (at €0.00, not the main one), one that
     isn't can be deleted. Under an opened account a grey line says why Archive,
     Delete or, for vouchers, "Make main account" isn't there.
+- **K343** (26/12, plan only) This plan holds no real bank or wallet names and no
+  real balances or totals of a person or the household (balance, leftover,
+  income, deposits): they became "the real balance" or "€x" in 9C, 9O and 9P,
+  and the rule is in section 0. Rules, reasons and numbers K stay. Prices of things
+  bought and made-up examples may stay. Tests and fixtures are unchanged, and the
+  Git history is not rewritten.
 
 **The top card** (`src/lib/leftover.js` `bankCard`). A period that ends before S,
 or an account in this scope without its opening balance: as before. Else BALANCE
@@ -8275,6 +8283,7 @@ Not on an iPhone, and not on the real database.
 K341 and K342 (26/12): tests in `src/lib/accounts.test.js` and
 `supabase/accountsSection.test.jsx` (over the real 035), and looked at in a browser
 with made-up data at 375 and 320 px: nothing moves sideways, buttons 36 px or more.
+164 files, 3117 → 3138 tests; lint without warnings, build ok.
 Not on an iPhone, and not on the real database.
 
 ---
