@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  NOT_READ_YET, VOUCHER_NO_TRANSFER, inTransfers, kindProblem, transferChoices, transferMainOn,
   accountList, accountTransferProblem, amountDayProblem, isUsed, newAccountDay,
   accountChoices, accountMovements, accountOf, accountProblem, accountTransferText, accountsStart, adjustedLabel, assignText, balancesOn, changedAccount,
   correctionMonths, debtText, debtsOf, euroText, hasAccountsOn, lastCheckText, mainAccountOn, movementsIn, paymentsOf, paymentsProblem, paymentsText,
@@ -286,6 +287,36 @@ describe('the "Accounts" section', () => {
   it('used: any row or order with the account, also part of one', () => {
     const rows = { ...NONE, expenses: [expense(3, 'joint', [part(CASH_A, 1), part(JOINT, 2)])] }
     expect([isUsed(CASH_A, rows), isUsed(WALLET_A, rows), isUsed(WALLET_A, rows, [{ account_id: WALLET_A.id }])]).toEqual([true, false, true])
+  })
+
+  it('vouchers are never a side of a transfer or a settlement (K341)', () => {
+    const names = (list, keep) => transferChoices(list, S, keep).map((g) => [g.code, g.accounts.map((a) => a.name)])
+    expect(names(ALL)).toEqual([['irene', ['Bank A', 'Cash A', 'Wallet A']], ['akbar', ['Bank B']], ['joint', ['Joint bank']]])
+    // Also when an old transfer has them, and with nothing else to offer.
+    expect(names(ALL, ['Vouchers'])[2]).toEqual(['joint', ['Joint bank']])
+    const only = [BANK_A, { ...VOUCHERS, is_main: true }]
+    expect(names(only)).toEqual([['irene', ['Bank A']]])
+    // An expense and an income still offer them.
+    expect(accountChoices(only, S).map((g) => g.code)).toEqual(['irene', 'joint'])
+    expect([transferMainOn(only, 'joint', S), transferMainOn(only, 'irene', S), transferMainOn(ALL, 'joint', S)]).toEqual([null, BANK_A, JOINT])
+    const values = { from: 'Bank A', to: 'Joint bank', amountText: '5', amount: 5, date: S, dateOk: true }
+    const why = (changes) => accountTransferProblem({ ...values, ...changes }, { today: S, accounts: ALL })
+    expect([why({}), why({ from: 'Vouchers' }), why({ to: 'Vouchers' })]).toEqual(['', VOUCHER_NO_TRANSFER, VOUCHER_NO_TRANSFER])
+    expect([inTransfers(BANK_A, [transfer(1, BANK_A, JOINT)]), inTransfers(JOINT, [transfer(1, BANK_A, JOINT)]), inTransfers(CASH_A, [transfer(1, BANK_A, JOINT)])]).toEqual([true, true, false])
+  })
+
+  it('an account in a transfer can\'t become vouchers (K341)', () => {
+    const rows = { ...NONE, transfers: [transfer(1, BANK_A, JOINT)] }
+    expect(kindProblem(JOINT, 'voucher', rows)).toContain("can't become vouchers")
+    expect([kindProblem(CASH_A, 'voucher', rows), kindProblem(JOINT, 'cash', rows), kindProblem(VOUCHERS, 'voucher', null), kindProblem(JOINT, 'voucher', null)]).toEqual(['', '', '', NOT_READ_YET])
+  })
+
+  it('"Use the main accounts" never puts a transfer on vouchers (K341)', () => {
+    const accounts = [BANK_A, { ...VOUCHERS, is_main: true }]
+    const bare = transfer(5, null, null, '2027-01-10', { from_code: 'irene', to_code: 'joint' })
+    expect(withoutAccount(accounts, { ...NONE, transfers: [bare] })).toMatchObject({ count: 1, intoVouchers: 1 })
+    expect(withoutAccount(ALL, { ...NONE, transfers: [bare] })).toMatchObject({ count: 1, fillable: 1, intoVouchers: 0 })
+    expect(withoutAccount(accounts, { ...NONE, expenses: [expense(5, 'joint', null)] })).toMatchObject({ fillable: 1, intoVouchers: 0 })
   })
 
   it('a new account starts with the others in their first month, later today', () => {

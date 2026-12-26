@@ -233,7 +233,7 @@ function AccountRow({ account, accounts, balance, known, today, open, onToggle, 
                 Vouchers expired
               </Button>
             )}
-            {!account.is_main && !account.archived_at && (
+            {!account.is_main && !account.archived_at && account.kind !== VOUCHER && (
               <Button variant="ghost" className={action} onClick={() => setMainAccount(account, accounts)}>
                 Make main account
               </Button>
@@ -260,7 +260,7 @@ function AccountRow({ account, accounts, balance, known, today, open, onToggle, 
           )}
 
           {isOpen('check', account.id) && <CheckBalanceForm account={account} balance={balance} onClose={onClose} />}
-          {isOpen('account', account.id) && <AccountForm initial={account} accounts={accounts} onClose={onClose} />}
+          {isOpen('account', account.id) && <AccountForm initial={account} accounts={accounts} rows={rows} onClose={onClose} />}
           {isOpen('expired', account.id) && <ExpiredForm account={account} balance={balance ?? 0} onClose={onClose} />}
 
           {rows && (
@@ -319,7 +319,11 @@ function WithoutAccount({ missing }) {
           {dayText(day)} · {kind === 'expense' ? row.description || 'Expense' : kind === 'income' ? row.source || 'Income' : 'Transfer'} · {euroText(toCents(row.amount))}
         </p>
       ))}
-      {missing.fillable > 0 ? (
+      {missing.intoVouchers > 0 ? (
+        <p className="text-[11px] text-[var(--color-text-muted)]">
+          The main account of one of these transfers is vouchers, and vouchers can't be transferred: first make another account the main one, or edit the transfer and choose.
+        </p>
+      ) : missing.fillable > 0 ? (
         <Button variant="ghost" disabled={busy} onClick={fill} className="min-h-9 px-3 py-1.5 text-xs">
           {busy ? 'Saving…' : 'Use the main accounts'}
         </Button>

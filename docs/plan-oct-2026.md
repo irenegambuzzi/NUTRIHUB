@@ -55,7 +55,7 @@ Contents
      with durables, the search over all names of a card
    - 9T. MONEY photos apart from SHOP (K319–K325, decided 24/12, as built;
      no SQL)
-   - 9U. Accounts (K9, K257–K263, K328–K340, decided 25/12, as built; SQL
+   - 9U. Accounts (K9, K257–K263, K328–K341, decided 25–26/12, as built; SQL
      035): "From account" / "To account", balances, debts, corrections, vouchers
 10. Risks and decisions
 
@@ -8099,12 +8099,12 @@ and 390 px: the page can't be moved sideways; not on an iPhone.
 
 ---
 
-### 9U. Accounts (K9, K257–K263, K328–K340, decided 25/12, as built; SQL 035)
+### 9U. Accounts (K9, K257–K263, K328–K341, decided 25–26/12, as built; SQL 035)
 
 **Goal.** MONEY knows which account the money left or arrived in, so that
 BALANCE is what the bank says. "Paid by" stays *whose cost it is*; new is "From
 account" (income: "To account"), *which account it moved*. Next decision number:
-**K341**.
+**K342**.
 
 **The start.** S = the earliest `opening_date` of all accounts, always read from
 the data, never written in the code. A row dated before S has no account, changes
@@ -8171,6 +8171,18 @@ the app. Code, SQL, tests and this plan only say "Bank A", "Wallet A", "Cash A",
   the difference goes to that line's account (a cut line: its biggest part), and
   a yellow line names it and "Change purchase ▾ → From account". "Check prices"
   says it in a toast.
+- **K341** (26/12, app only, no SQL) Vouchers never move: an account of kind
+  Vouchers is not offered as From or To in "Add transfer", "Edit transfer",
+  "Settle" and "Edit settlement", and saving refuses it too ("Vouchers can't be
+  transferred — choose another account."). Expenses, purchases and income still
+  offer it.
+  - "Make main account" isn't offered for vouchers. The database makes the first
+    account of an owner the main one, so vouchers can still be it: transfers and
+    "Settle" then start on "Choose…", and another account of that owner can
+    become the main one.
+  - An account used in a transfer can't become vouchers (its form says so).
+  - "Use the main accounts" waits, and says why, while it would put a transfer
+    on a main account that is vouchers.
 
 **The top card** (`src/lib/leftover.js` `bankCard`). A period that ends before S,
 or an account in this scope without its opening balance: as before. Else BALANCE

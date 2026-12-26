@@ -73,6 +73,33 @@ export function accountChoices(accounts, day, keep = []) {
     accounts: ownedBy(accounts ?? [], o.value).filter((a) => a.opening_date <= day && (!a.archived_at || keep.includes(a.id))),
   })).filter((g) => g.accounts.length)
 }
+
+// ── Vouchers never move (K341) ────────────────────────────────────
+
+// Vouchers are spent, received or expire; they are never one side of a
+// transfer or of a debt paid back.
+export const isVoucher = (accounts, id) => accountById(accounts, id)?.kind === VOUCHER
+
+// What "From" and "To" of a transfer or of "Settle" offer: accountChoices
+// without the voucher accounts, also when an old transfer has one.
+export const transferChoices = (accounts, day, keep = []) =>
+  accountChoices(accounts, day, keep)
+    .map((g) => ({ ...g, accounts: g.accounts.filter((a) => a.kind !== VOUCHER) }))
+    .filter((g) => g.accounts.length)
+
+// The account a transfer starts on for that owner: the main one, but never
+// vouchers (the first account of an owner is the main one, whatever its
+// kind): then the form asks.
+export function transferMainOn(accounts, code, day) {
+  const main = mainAccountOn(accounts, code, day)
+  return main && main.kind !== VOUCHER ? main : null
+}
+
+export const VOUCHER_NO_TRANSFER = "Vouchers can't be transferred — choose another account."
+
+// Whether a transfer uses the account (then it can't become vouchers).
+export const inTransfers = (account, transfers) => transfers.some((t) => t.from_account === account.id || t.to_account === account.id)
+
 export const isOffered = (accounts, id, day, keep = []) => accountChoices(accounts, day, keep).some((g) => g.accounts.some((a) => a.id === id))
 
 // ── The account of an expense ─────────────────────────────────────
@@ -269,12 +296,15 @@ export const debtText = (d) => `${payerLabel(d.debtor)} owes ${payerLabel(d.cred
 // ── Entries without an account (K339) ─────────────────────────────
 
 // Rows since S that no account counts: { count, fillable } — fillable: the
-// ones "Use the main accounts" can fill. A "Starting balance" of before the
+// ones "Use the main accounts" can fill; intoVouchers: the transfers it would
+// put on a main account that is vouchers. A "Starting balance" of before the
 // accounts is no such entry.
 export function withoutAccount(accounts, { expenses = [], income = [], transfers = [] }) {
   const start = accountsStart(accounts)
-  if (!start) return { count: 0, fillable: 0, rows: [] }
+  if (!start) return { count: 0, fillable: 0, intoVouchers: 0, rows: [] }
   const main = (code, day) => Boolean(mainAccountOn(accounts, code, day))
+  // The database would fill this side with vouchers (K341).
+  const vouchers = (code, day) => mainAccountOn(accounts, code, day)?.kind === VOUCHER
   const rows = [
     ...expenses.filter((e) => e.expense_date >= start && !piecesOf(e).length).map((row) => ({ kind: 'expense', row, day: row.expense_date, fillable: main(row.paid_by, row.expense_date) })),
     ...income.filter((i) => i.income_date >= start && !i.account_id).map((row) => ({ kind: 'income', row, day: row.income_date, fillable: main(row.received_by, row.income_date) })),
@@ -282,7 +312,8 @@ export function withoutAccount(accounts, { expenses = [], income = [], transfers
       .filter((t) => t.transfer_date >= start && t.from_code && (!t.from_account || !t.to_account))
       .map((row) => ({ kind: 'transfer', row, day: row.transfer_date, fillable: (!row.from_account && main(row.from_code, row.transfer_date)) || (!row.to_account && main(row.to_code, row.transfer_date)) })),
   ].sort((a, b) => b.day.localeCompare(a.day))
-  return { count: rows.length, fillable: rows.filter((r) => r.fillable).length, rows }
+  const intoVouchers = rows.filter(({ kind, row, day }) => kind === 'transfer' && ((!row.from_account && vouchers(row.from_code, day)) || (!row.to_account && vouchers(row.to_code, day)))).length
+  return { count: rows.length, fillable: rows.filter((r) => r.fillable).length, intoVouchers, rows }
 }
 export const withoutAccountText = (n) => `${n} ${n === 1 ? 'entry has' : 'entries have'} no account yet`
 
@@ -370,6 +401,16 @@ export function accountProblem({ name, owner, openingDate, dateOk, amountText, a
   return ''
 }
 
+export const NOT_READ_YET = 'What uses this account is not read yet — try again in a moment.'
+
+// Why an account can't become vouchers ('' when it can): what is in a
+// transfer stays transferable (K341). `rows`: null while not known.
+export function kindProblem(account, kind, rows) {
+  if (kind !== VOUCHER || account.kind === VOUCHER) return ''
+  if (!rows) return NOT_READ_YET
+  return inTransfers(account, rows.transfers) ? `"${account.name}" is used in a transfer, and vouchers can't be transferred, so it can't become vouchers.` : ''
+}
+
 // "Bank A → Wallet A" with the accounts, or the payers where a side has none.
 export function accountTransferText(t, accounts) {
   const side = (id, code) => accountById(accounts, id)?.name ?? (code ? payerLabel(code) : 'Starting balance')
@@ -410,8 +451,10 @@ export function newAccountDay(accounts, today) {
 }
 
 // Why a transfer between two accounts can't be saved ('' when it can).
-// `limitCents`: the most a settlement may be (its debt), or null.
-export function accountTransferProblem({ from, to, amountText, amount, date, dateOk }, { today, limitCents = null }) {
+// `limitCents`: the most a settlement may be (its debt), or null. On a day
+// before accounts start `from` and `to` are payers, never vouchers.
+export function accountTransferProblem({ from, to, amountText, amount, date, dateOk }, { today, limitCents = null, accounts = [] }) {
+  if (isVoucher(accounts, from) || isVoucher(accounts, to)) return VOUCHER_NO_TRANSFER
   if (!from) return 'Choose the account the money left.'
   if (!to) return 'Choose the account the money went to.'
   if (from === to) return '"From" and "To" must be different.'

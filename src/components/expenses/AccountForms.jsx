@@ -15,8 +15,8 @@ import { ACCOUNT_OPTIONS, JOINT, PAYER_MISSING } from '../../lib/payers'
 import { payerLabel } from '../../lib/sharedParts'
 import { typedAmount } from '../../lib/transfers'
 import {
-  ACCOUNT_KINDS, accountById, accountChoices, accountProblem, accountTransferProblem, accountsStart, amountDayProblem, dayText, euroText, fromCents,
-  hasAccountsOn, lastCheckText, mainAccountOn, newAccountDay, signedText, toCents,
+  ACCOUNT_KINDS, VOUCHER, accountById, accountProblem, accountTransferProblem, accountsStart, amountDayProblem, dayText, euroText, fromCents,
+  hasAccountsOn, isVoucher, kindProblem, lastCheckText, newAccountDay, signedText, toCents, transferChoices, transferMainOn,
 } from '../../lib/accounts'
 import { addTransfer, updateTransfer } from '../../hooks/useTransfers'
 import { addAccount, changeAccount, changeEntry, changeSettlement, correctionToExpense, saveCheckMatches, saveCorrection, saveExpired, settleDebt } from '../../hooks/useAccounts'
@@ -25,6 +25,20 @@ import { useShops } from '../../hooks/useShops'
 // The inline forms of Money → "Accounts" (plan 9U): no popups. Each keeps
 // what was typed when a save fails (the toast says why), and makes its id
 // once, so pressing Save again can't save it twice.
+
+// Under "From" and "To": why vouchers aren't there, and who has no other
+// account (`codes`: the owners a debt is between; null: any).
+function TransferHint({ accounts, day, groups, codes = null }) {
+  if (!hasAccountsOn(accounts, day)) return null
+  const without = (codes ?? []).filter((code) => !groups.some((g) => g.code === code))
+  if (!without.length && !accounts.some((a) => a.kind === VOUCHER && !a.archived_at)) return null
+  return (
+    <Grey>
+      Vouchers can't be transferred.
+      {without.length > 0 && ` ${without.map(payerLabel).join(' and ')} ${without.length === 1 ? 'has' : 'have'} no account for this on that day: add one first.`}
+    </Grey>
+  )
+}
 
 const Grey = ({ children }) => <p className="text-[11px] text-[var(--color-text-muted)] break-words">{children}</p>
 
@@ -161,7 +175,8 @@ function useSave(onClose) {
 
 // "+ Add account" / "Edit". The owner and the first day are chosen once
 // (K332): another owner is a new account and a transfer of the rest.
-export function AccountForm({ initial = null, accounts, onClose }) {
+// `rows`: what uses the accounts (hooks/useAccounts useAccountRows), to edit one.
+export function AccountForm({ initial = null, accounts, rows = null, onClose }) {
   const [id] = useState(() => initial?.id ?? crypto.randomUUID())
   const [name, setName] = useState(initial?.name ?? '')
   const [owner, setOwner] = useState(initial?.owner_code ?? '')
@@ -179,7 +194,7 @@ export function AccountForm({ initial = null, accounts, onClose }) {
 
   const save = () => {
     const sort = Number(place)
-    const found = accountProblem({ name, owner, openingDate: day, dateOk, amountText: opening.text, amount: cents }, accounts, initial?.id) || (Number.isInteger(sort) && sort >= 0 ? '' : 'The place in the list is a whole number, like 2.')
+    const found = accountProblem({ name, owner, openingDate: day, dateOk, amountText: opening.text, amount: cents }, accounts, initial?.id) || (initial ? kindProblem(initial, kind, rows) : '') || (Number.isInteger(sort) && sort >= 0 ? '' : 'The place in the list is a whole number, like 2.')
     const row = { name: name.trim(), kind, opening_amount: opening.text.trim() ? fromCents(cents) : null, sort }
     run(found, () => (initial ? changeAccount(initial, row, `${row.name} changed`) : addAccount(id, { ...row, owner_code: owner, opening_date: day })))
   }
@@ -382,11 +397,13 @@ export function AccountTransferForm({ initial = null, accounts, settlement = nul
   const [note, setNote] = useState(initial?.note ?? '')
   const { busy, problem, setProblem, run } = useSave(onClose)
   const dated = hasAccountsOn(accounts, day)
-  const groups = accountChoices(accounts, day, [initial?.from_account, initial?.to_account].filter(Boolean))
+  const groups = transferChoices(accounts, day, [initial?.from_account, initial?.to_account].filter(Boolean))
   const offered = new Set(groups.flatMap((g) => g.accounts.map((a) => a.id)))
   // An old transfer moved over the start gets the main accounts of its two.
-  const accountOn = ({ account, code }) => (offered.has(account) ? account : (!account && code && mainAccountOn(accounts, code, day)?.id) || '')
+  const accountOn = ({ account, code }) => (offered.has(account) ? account : (!account && code && transferMainOn(accounts, code, day)?.id) || '')
   const values = dated ? { from: accountOn(sides.from), to: accountOn(sides.to) } : { from: sides.from.code, to: sides.to.code }
+  // Vouchers in an old transfer aren't on offer any more: Save says why.
+  const checked = (side) => (dated && isVoucher(accounts, sides[side].account) ? sides[side].account : values[side])
   const amount = typedAmount(amountText)
   const choose = (side, value) => {
     setSides((s) => ({ ...s, [side]: dated ? { account: value, code: accountById(accounts, value)?.owner_code ?? '' } : { account: '', code: value } }))
@@ -395,7 +412,7 @@ export function AccountTransferForm({ initial = null, accounts, settlement = nul
   const only = (code) => (settlement ? groups.filter((g) => g.code === code) : groups)
 
   const save = () => {
-    const found = accountTransferProblem({ ...values, amountText, amount, date: day, dateOk }, { today: localDateString(), limitCents })
+    const found = accountTransferProblem({ from: checked('from'), to: checked('to'), amountText, amount, date: day, dateOk }, { today: localDateString(), limitCents, accounts })
     const codeOf = (value) => (dated ? accountById(accounts, value)?.owner_code : value)
     const row = { transfer_date: day, from_code: codeOf(values.from), to_code: codeOf(values.to), from_account: dated ? values.from : null, to_account: dated ? values.to : null, amount, note: note.trim() || null }
     run(found, () => (initial ? updateTransfer(initial, row) : addTransfer(id, row)))
@@ -414,6 +431,7 @@ export function AccountTransferForm({ initial = null, accounts, settlement = nul
             <Label>To</Label>
             <AccountSelect groups={only(settlement?.creditor_code)} value={values.to} onChange={(v) => choose('to', v)} label="To" />
           </div>
+          <TransferHint accounts={accounts} day={day} groups={groups} codes={settlement && [settlement.debtor_code, settlement.creditor_code]} />
         </>
       ) : (
         <>
@@ -443,14 +461,16 @@ export function SettleForm({ debt, accounts, onClose }) {
   const [to, setTo] = useState(null)
   const [note, setNote] = useState('')
   const { busy, problem, setProblem, run } = useSave(onClose)
-  const groups = accountChoices(accounts, day)
-  const mainOf = (code) => mainAccountOn(accounts, code, day)?.id ?? ''
-  const sides = { from: from ?? mainOf(debt.debtor), to: to ?? mainOf(debt.creditor) }
+  const groups = transferChoices(accounts, day)
+  const offered = new Set(groups.flatMap((g) => g.accounts.map((a) => a.id)))
+  const mainOf = (code) => transferMainOn(accounts, code, day)?.id ?? ''
+  const sideOf = (picked, code) => (picked === null ? mainOf(code) : offered.has(picked) ? picked : '')
+  const sides = { from: sideOf(from, debt.debtor), to: sideOf(to, debt.creditor) }
   const amount = typedAmount(amountText)
 
   const save = () => {
     const typed = { amountText, amount, date: day, dateOk }
-    const limits = { today: localDateString(), limitCents: debt.cents }
+    const limits = { today: localDateString(), limitCents: debt.cents, accounts }
     const found =
       (how === MOVE ? accountTransferProblem({ ...sides, ...typed }, limits) : amountDayProblem(typed, limits)) || (hasAccountsOn(accounts, day) ? '' : `A debt is settled from the day accounts start (${dayText(accountsStart(accounts))}).`)
     run(found, () =>
@@ -483,6 +503,7 @@ export function SettleForm({ debt, accounts, onClose }) {
             <Label>To</Label>
             <AccountSelect groups={groups.filter((g) => g.code === debt.creditor)} value={sides.to} onChange={setTo} label="To" />
           </div>
+          <TransferHint accounts={accounts} day={day} groups={groups} codes={[debt.debtor, debt.creditor]} />
         </>
       ) : (
         <Grey>No money moves: what {payerLabel(debt.creditor)} paid stays in {payerLabel(JOINT)}, as a deposit.</Grey>
