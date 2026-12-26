@@ -7799,14 +7799,14 @@ describe('033: transfers between the accounts and Joint\'s starting balance — 
 
   it('the member adds (the app\'s own rows), reads, changes and deletes; the checks refuse 0, a minus, the same account, empty codes', async () => {
     const add = (row) => member(() => fx.query(`insert into transfers (id, transfer_date, from_code, to_code, amount, note) values (gen_random_uuid(), $1, $2, $3, $4, $5) returning *`, [row.transfer_date, row.from_code, row.to_code, row.amount, row.note]))
-    const start = transferRow({ kind: 'start', amountText: '52,48', date: '2026-11-01', note: '' })
-    expect(start).toEqual({ transfer_date: '2026-11-01', from_code: null, to_code: JOINT, amount: 52.48, note: null })
+    const start = transferRow({ kind: 'start', amountText: '40,30', date: '2026-11-01', note: '' })
+    expect(start).toEqual({ transfer_date: '2026-11-01', from_code: null, to_code: JOINT, amount: 40.3, note: null })
     await add(start)
-    await add(transferRow({ kind: 'transfer', from: P2, to: JOINT, amountText: '300', date: '2026-11-13', note: 'TEST deposit' }))
-    await add(transferRow({ kind: 'transfer', from: P1, to: JOINT, amountText: '300', date: '2026-11-13', note: '' }))
-    await add(transferRow({ kind: 'transfer', from: P2, to: JOINT, amountText: '20', date: '2026-11-14', note: '' }))
+    await add(transferRow({ kind: 'transfer', from: P2, to: JOINT, amountText: '250', date: '2026-11-13', note: 'TEST deposit' }))
+    await add(transferRow({ kind: 'transfer', from: P1, to: JOINT, amountText: '250', date: '2026-11-13', note: '' }))
+    await add(transferRow({ kind: 'transfer', from: P2, to: JOINT, amountText: '15', date: '2026-11-14', note: '' }))
     expect((await member(() => fx.query(`select * from transfers`))).rows).toHaveLength(4)
-    expect((await member(() => fx.query(`update transfers set note = 'TEST changed' where amount = 20 returning id`))).rows).toHaveLength(1)
+    expect((await member(() => fx.query(`update transfers set note = 'TEST changed' where amount = 15 returning id`))).rows).toHaveLength(1)
     const extra = (await add(transferRow({ kind: 'transfer', from: JOINT, to: P1, amountText: '5', date: '2026-11-15', note: '' }))).rows[0]
     expect((await member(() => fx.query(`delete from transfers where id = $1 returning id`, [extra.id]))).rows).toHaveLength(1)
     for (const [from, to, amount] of [
@@ -7837,23 +7837,23 @@ describe('033: transfers between the accounts and Joint\'s starting balance — 
   })
 
   it('"joint" through confirm_shopping_trip after 033 too; the November 2026 cards from the rows, with the app\'s own leftoverCard', async () => {
-    // Made-up expenses with the plan's totals (9P section 5): October
+    // Made-up expenses for the plan's cases (9P section 5): October
     // leftover per person, November per payer; the 14/11 purchases as Joint.
     await rows(
       `insert into expenses (category_id, amount, description, paid_by, expense_date) values
-        ($1, 1000.00, 'TEST oct 1', $2, '2026-10-10'), ($1, 961.59, 'TEST oct 2', $3, '2026-10-10'),
-        ($1, 456.36, 'TEST nov 1', $2, '2026-11-10'), ($1, 625.25, 'TEST nov 2', $3, '2026-11-10'), ($1, 111.05, 'TEST shop A', $4, '2026-11-14')`,
+        ($1, 740.25, 'TEST oct 1', $2, '2026-10-10'), ($1, 779.15, 'TEST oct 2', $3, '2026-10-10'),
+        ($1, 384.20, 'TEST nov 1', $2, '2026-11-10'), ($1, 547.35, 'TEST nov 2', $3, '2026-11-10'), ($1, 92.15, 'TEST shop A', $4, '2026-11-14')`,
       [category, P1, P2, JOINT]
     )
     await member(() =>
       fx.query(`select confirm_shopping_trip($1::jsonb)`, [
         JSON.stringify({
           id: '33000000-0000-4000-8000-0000000000c2', trip_date: '2026-11-14', at: '2026-11-14T10:00:00Z', source: 'money', shop_id: null, paid_by: JOINT, photo_ids: [],
-          items: [{ name: 'TEST shop B', category_id: null, subcategory_id: null, quantity: 1, unit: 'pcs', price: 35.76, price_qty: 1, price_unit: 'pcs', line_total: 35.76, payer: JOINT, expense_category_id: category, durable: true }],
+          items: [{ name: 'TEST shop B', category_id: null, subcategory_id: null, quantity: 1, unit: 'pcs', price: 28.4, price_qty: 1, price_unit: 'pcs', line_total: 28.4, payer: JOINT, expense_category_id: category, durable: true }],
         }),
       ])
     )
-    await rows(`insert into income (amount, income_date, received_by) values (2906.36, '2026-10-05', $1), (1400.00, '2026-10-05', $2), (2648.00, '2026-11-05', $1), (1400.00, '2026-11-05', $2)`, [P1, P2])
+    await rows(`insert into income (amount, income_date, received_by) values (1950.00, '2026-10-05', $1), (1350.00, '2026-10-05', $2), (2050.00, '2026-11-05', $1), (1350.00, '2026-11-05', $2)`, [P1, P2])
     const expenses = (await rows(`select id, expense_date::text, amount::float as amount, paid_by from expenses`)).map((e) => ({ ...e, ...Object.fromEntries(PEOPLE.map((c) => [partColumn(c), null])) }))
     const income = await rows(`select id, income_date::text, amount::float as amount, received_by from income`)
     const transfers = await rows(`select id, transfer_date::text, from_code, to_code, amount::float as amount from transfers`)
@@ -7867,10 +7867,10 @@ describe('033: transfers between the accounts and Joint\'s starting balance — 
       const c = card({ view, incomePerson: who, expensesPerson: who, income: i, expenses: e, before, transfers: transfers.filter((t) => inMonth(t.transfer_date)) })
       return { income: i, expenses: e, balance: balanceCents({ ...c, income: i, expenses: e }) / 100, line: c.line?.amount ?? null, available: c.available }
     }
-    expect(cardOf(JOINT)).toEqual({ income: 0, expenses: 146.81, balance: 525.67, line: null, available: { amount: 672.48, percent: 22, over: false } })
-    expect(cardOf(P2)).toEqual({ income: 1400, expenses: 625.25, balance: 893.16, line: 438.41, available: { amount: 1518.41, percent: 41, over: false } })
-    expect(cardOf(P1)).toEqual({ income: 2648, expenses: 456.36, balance: 3798, line: 1906.36, available: { amount: 4254.36, percent: 11, over: false } })
-    expect(cardOf('all')).toEqual({ income: 4048, expenses: 1228.42, balance: 5216.83, line: 2344.77, available: { amount: 6445.25, percent: 19, over: false } })
+    expect(cardOf(JOINT)).toEqual({ income: 0, expenses: 120.55, balance: 434.75, line: null, available: { amount: 555.3, percent: 22, over: false } })
+    expect(cardOf(P2)).toEqual({ income: 1350, expenses: 547.35, balance: 1108.5, line: 570.85, available: { amount: 1655.85, percent: 33, over: false } })
+    expect(cardOf(P1)).toEqual({ income: 2050, expenses: 384.2, balance: 2625.55, line: 1209.75, available: { amount: 3009.75, percent: 13, over: false } })
+    expect(cardOf('all')).toEqual({ income: 3400, expenses: 1052.1, balance: 4168.8, line: 1780.6, available: { amount: 5220.9, percent: 20, over: false } })
   })
 })
 
@@ -8028,14 +8028,14 @@ describe('034: change_purchase — the date and the payer of a whole purchase in
       `insert into income (amount, income_date, received_by, source) values (1000, '2026-10-01', $1, 'TEST 034'), (800, '2026-10-01', $2, 'TEST 034'), (1000, '2026-11-01', $1, 'TEST 034'), (800, '2026-11-01', $2, 'TEST 034')`,
       [P1, P2]
     )
-    // C (case c): the two Shared purchases of 14/11 (36 + 4 expenses, €111.05
-    // + €35.76, parts €73.40 / €73.41 in all), and each person's own November.
-    const lidl = [...Array(35).fill(3.08), 3.25]
-    const coop = Array(4).fill(8.94)
+    // C (case c): the two Shared purchases of 14/11 (36 + 4 expenses, €92.15
+    // + €28.40, parts €60.27 / €60.28 in all), and each person's own November.
+    const lidl = [...Array(35).fill(2.56), 2.55]
+    const coop = Array(4).fill(7.1)
     const shared = (amounts, first, second) => spreadParts(amounts, { [P1]: first, [P2]: second }).map((p, i) => ({ amount: amounts[i], parts: p }))
-    T.lidl = await purchase({ date: '2026-11-14', paidBy: SHARED_CODE, cat: CAT.C, lines: shared(lidl, 55.52, 55.53), cards: [SHARED_CODE, SHARED_CODE, SHARED_CODE] })
-    T.coop = await purchase({ date: '2026-11-14', paidBy: SHARED_CODE, cat: CAT.C, lines: shared(coop, 17.88, 17.88), cards: [SHARED_CODE] })
-    await rows(`insert into expenses (category_id, amount, description, paid_by, expense_date) values ($1, 456.36, 'TEST 034 own 1', $2, '2026-11-10'), ($1, 625.25, 'TEST 034 own 2', $3, '2026-11-10')`, [CAT.C, P1, P2])
+    T.lidl = await purchase({ date: '2026-11-14', paidBy: SHARED_CODE, cat: CAT.C, lines: shared(lidl, 46.07, 46.08), cards: [SHARED_CODE, SHARED_CODE, SHARED_CODE] })
+    T.coop = await purchase({ date: '2026-11-14', paidBy: SHARED_CODE, cat: CAT.C, lines: shared(coop, 14.2, 14.2), cards: [SHARED_CODE] })
+    await rows(`insert into expenses (category_id, amount, description, paid_by, expense_date) values ($1, 384.20, 'TEST 034 own 1', $2, '2026-11-10'), ($1, 547.35, 'TEST 034 own 2', $3, '2026-11-10')`, [CAT.C, P1, P2])
     // D (case d): mixed payers, 3 + 2 expenses, the purchase's payer empty.
     T.mixed = await purchase({ date: '2026-11-07', paidBy: null, cat: CAT.D, lines: [{ amount: 1, paid_by: P1 }, { amount: 2, paid_by: P1 }, { amount: 3, paid_by: P1 }, { amount: 4, paid_by: P2 }, { amount: 5, paid_by: P2 }] })
     before = await everythingElse()
@@ -8162,12 +8162,12 @@ describe('034: change_purchase — the date and the payer of a whole purchase in
 
   it('c: the two Shared purchases of 14/11 → Joint, each: every expense Joint without parts, the purchase and its cards Joint; the November pills; Undo of each → Shared with the exact parts per expense', async () => {
     const nov = () => pills('2026-11-01', '2026-12-01', CAT.C)
-    expect(await nov()).toEqual({ all: 1228.42, [P1]: 529.76, [P2]: 698.66, [JOINT]: 0, shared: true })
+    expect(await nov()).toEqual({ all: 1052.1, [P1]: 444.47, [P2]: 607.63, [JOINT]: 0, shared: true })
     const wasLidl = await stateOf(T.lidl)
     const wasCoop = await stateOf(T.coop)
     expect([wasLidl.expenses.length, wasCoop.expenses.length]).toEqual([36, 4])
     const partTotal = (code) => sameMoney([...wasLidl.expenses, ...wasCoop.expenses].map((e) => e[partColumn(code)]))
-    expect([partTotal(P1), partTotal(P2)]).toEqual([73.4, 73.41])
+    expect([partTotal(P1), partTotal(P2)]).toEqual([60.27, 60.28])
     expect(lib.payerNowLine(wasLidl.expenses, ACCOUNT_OPTIONS)).toBe(`Now: ${labelOf(SHARED_CODE)} — its parts are cleared when you save.`)
     expect(lib.startPayer(wasLidl.expenses, ACCOUNT_OPTIONS)).toBe('')
     const toLidl = lib.changePayload(T.lidl, wasLidl, lib.withPayer(wasLidl, JOINT))
@@ -8180,14 +8180,14 @@ describe('034: change_purchase — the date and the payer of a whole purchase in
       expect(s.expenses.every((e) => e.paid_by === JOINT && e[C1] === null && e[C2] === null)).toBe(true)
       expect(s.cards.every((c) => c.payer === JOINT)).toBe(true)
     }
-    expect(await nov()).toEqual({ all: 1228.42, [P1]: 456.36, [P2]: 625.25, [JOINT]: 146.81, shared: false })
+    expect(await nov()).toEqual({ all: 1052.1, [P1]: 384.2, [P2]: 547.35, [JOINT]: 120.55, shared: false })
     expect(lib.payerToast(36, JOINT)).toBe(`Paid by changed for 36 expenses of this purchase · ${labelOf(JOINT)}`)
     await send(lib.undoPayload(toLidl))
     expect(await stateOf(T.lidl)).toEqual(wasLidl)
-    expect(await nov()).toMatchObject({ [JOINT]: 35.76, shared: true })
+    expect(await nov()).toMatchObject({ [JOINT]: 28.4, shared: true })
     await send(lib.undoPayload(toCoop))
     expect(await stateOf(T.coop)).toEqual(wasCoop)
-    expect(await nov()).toEqual({ all: 1228.42, [P1]: 529.76, [P2]: 698.66, [JOINT]: 0, shared: true })
+    expect(await nov()).toEqual({ all: 1052.1, [P1]: 444.47, [P2]: 607.63, [JOINT]: 0, shared: true })
   })
 
   it('d: mixed payers (3 + 2, the purchase\'s payer empty): "Now: … (3) · … (2)", the select on "Choose…"; → Joint all 5; Undo → 3 + 2 exactly, the payer empty again', async () => {

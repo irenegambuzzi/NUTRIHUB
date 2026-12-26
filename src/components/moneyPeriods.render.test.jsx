@@ -480,15 +480,15 @@ describe('Money → the money colours (K181)', () => {
   const OUT = 'text-[var(--color-money-out)]'
   const ORANGE = 'text-[var(--color-accent)]'
 
-  it('BALANCE +€2344.77 green; INCOME and the Income € chip green; EXPENSES and its chip orange', () => {
-    data.expenses = [{ id: 'x1', description: 'TEST month', amount: 2575.4, category_id: 'groceries', expense_date: '2026-11-03', paid_by: 'shared', ...parts(1000, 1575.4) }]
-    data.income = [{ id: 'i1', amount: 4920.17, income_date: '2026-11-05', category_id: 'salary', received_by: P1, source: 'TEST salary' }]
+  it('BALANCE +€1850.50 green; INCOME and the Income € chip green; EXPENSES and its chip orange', () => {
+    data.expenses = [{ id: 'x1', description: 'TEST month', amount: 1250.3, category_id: 'groceries', expense_date: '2026-11-03', paid_by: 'shared', ...parts(600, 650.3) }]
+    data.income = [{ id: 'i1', amount: 3100.8, income_date: '2026-11-05', category_id: 'salary', received_by: P1, source: 'TEST salary' }]
     page()
-    expect(within(summary()).getByText('+€2344.77').className).toContain(IN)
-    expect(within(summary()).getByText('€4920.17').className).toContain(IN)
-    expect(within(chip('Income')).getByText('€4920.17').className).toContain(IN)
-    expect(within(summary()).getByText('€2575.40').className).toContain(ORANGE)
-    expect(within(chip('Expenses')).getByText('€2575.40').className).toContain(ORANGE)
+    expect(within(summary()).getByText('+€1850.50').className).toContain(IN)
+    expect(within(summary()).getByText('€3100.80').className).toContain(IN)
+    expect(within(chip('Income')).getByText('€3100.80').className).toContain(IN)
+    expect(within(summary()).getByText('€1250.30').className).toContain(ORANGE)
+    expect(within(chip('Expenses')).getByText('€1250.30').className).toContain(ORANGE)
   })
 
   it('BALANCE −€8.00 red; exactly €0.00 neutral (also when cents add up to it)', () => {

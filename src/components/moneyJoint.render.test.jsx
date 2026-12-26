@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 
 // Plan 9P, Update round prompt 2: the 4th payer "Joint", the top card with
 // transfers and the starting balance (K221–K224), the pills (K216, K222)
-// and the Transfers section (K228–K231). Made-up rows with the numbers of
+// and the Transfers section (K228–K231). Made-up rows for the cases of
 // section 5 (lib/jointNovember.fixture.js); the payers come from
 // PAID_BY_OPTIONS (never written out here).
 vi.mock('../lib/supabaseClient', () => ({ supabase: {} }))
@@ -183,58 +183,58 @@ const transfersBar = () => screen.queryByRole('button', { name: /^Transfers \(\d
 const toast = () => getToasts().at(-1)
 
 describe('Money → top card with Joint (section 5; K221–K224)', () => {
-  it('Joint / Joint: no leftover, INCOME €0.00, EXPENSES €146.81, the two grey lines (green), BALANCE +€525.67, no "This month", Available €672.48 · spent 22%', () => {
+  it('Joint / Joint: no leftover, INCOME €0.00, EXPENSES €120.55, the two grey lines (green), BALANCE +€434.75, no "This month", Available €555.30 · spent 22%', () => {
     load()
     page()
     both('Joint')
     expect(leftoverLine()).toBeNull()
     expect(tile('Income').textContent).toBe('€0.00')
-    expect(tile('Expenses').textContent).toBe('€146.81')
-    expect(tile('Balance').textContent).toBe('+€525.67')
-    expect(grey('Transfers ·').textContent).toBe('Transfers · Joint +€620.00')
+    expect(tile('Expenses').textContent).toBe('€120.55')
+    expect(tile('Balance').textContent).toBe('+€434.75')
+    expect(grey('Transfers ·').textContent).toBe('Transfers · Joint +€515.00')
     expect(grey('Transfers ·').querySelector('span').className).toContain(GREEN)
-    expect(grey('Starting balance ·').textContent).toBe('Starting balance · Joint +€52.48')
+    expect(grey('Starting balance ·').textContent).toBe('Starting balance · Joint +€40.30')
     expect(periodResult()).toBeNull()
-    expect(availableText().textContent).toBe('Available €672.48 · spent 22%')
+    expect(availableText().textContent).toBe('Available €555.30 · spent 22%')
   })
 
-  it('second person: the leftover +€438.41, €1400.00, €625.25, "Transfers · … −€320.00" in red, BALANCE +€893.16, This month +€454.75, €1518.41 · 41%', () => {
+  it('second person: the leftover +€570.85, €1350.00, €547.35, "Transfers · … −€265.00" in red, BALANCE +€1108.50, This month +€537.65, €1655.85 · 33%', () => {
     load()
     page()
     both(L2)
-    expect(leftoverLine().textContent).toBe('Leftover from October 2026 · +€438.41')
+    expect(leftoverLine().textContent).toBe('Leftover from October 2026 · +€570.85')
     expect(breakdown()?.textContent ?? '').not.toContain('·')
-    expect(tile('Income').textContent).toBe('€1400.00')
-    expect(tile('Expenses').textContent).toBe('€625.25')
-    expect(grey('Transfers ·').textContent).toBe(`Transfers · ${L2} −€320.00`)
+    expect(tile('Income').textContent).toBe('€1350.00')
+    expect(tile('Expenses').textContent).toBe('€547.35')
+    expect(grey('Transfers ·').textContent).toBe(`Transfers · ${L2} −€265.00`)
     expect(grey('Transfers ·').querySelector('span').className).toContain(RED)
     expect(grey('Starting balance ·')).toBeNull()
-    expect(tile('Balance').textContent).toBe('+€893.16')
-    expect(periodResult().textContent).toBe('This month +€454.75')
-    expect(availableText().textContent).toBe('Available €1518.41 · spent 41%')
+    expect(tile('Balance').textContent).toBe('+€1108.50')
+    expect(periodResult().textContent).toBe('This month +€537.65')
+    expect(availableText().textContent).toBe('Available €1655.85 · spent 33%')
   })
 
-  it('first person: +€1906.36, €2648.00, €456.36, Transfers −€300.00, BALANCE +€3798.00, This month +€1891.64, €4254.36 · 11%', () => {
+  it('first person: +€1209.75, €2050.00, €384.20, Transfers −€250.00, BALANCE +€2625.55, This month +€1415.80, €3009.75 · 13%', () => {
     load()
     page()
     both(L1)
-    expect(leftoverLine().textContent).toBe('Leftover from October 2026 · +€1906.36')
-    expect([tile('Income').textContent, tile('Expenses').textContent, tile('Balance').textContent]).toEqual(['€2648.00', '€456.36', '+€3798.00'])
-    expect(grey('Transfers ·').textContent).toBe(`Transfers · ${L1} −€300.00`)
-    expect(periodResult().textContent).toBe('This month +€1891.64')
-    expect(availableText().textContent).toBe('Available €4254.36 · spent 11%')
+    expect(leftoverLine().textContent).toBe('Leftover from October 2026 · +€1209.75')
+    expect([tile('Income').textContent, tile('Expenses').textContent, tile('Balance').textContent]).toEqual(['€2050.00', '€384.20', '+€2625.55'])
+    expect(grey('Transfers ·').textContent).toBe(`Transfers · ${L1} −€250.00`)
+    expect(periodResult().textContent).toBe('This month +€1415.80')
+    expect(availableText().textContent).toBe('Available €3009.75 · spent 13%')
   })
 
-  it('Everyone: +€2344.77, breakdown of the two people only (Joint €0.00 left out), €4048.00, €1228.42, only "Starting balance · Joint +€52.48", BALANCE +€5216.83, +€2872.06, €6445.25 · 19%', () => {
+  it('Everyone: +€1780.60, breakdown of the two people only (Joint €0.00 left out), €3400.00, €1052.10, only "Starting balance · Joint +€40.30", BALANCE +€4168.80, +€2388.20, €5220.90 · 20%', () => {
     load()
     page()
-    expect(leftoverLine().textContent).toBe('Leftover from October 2026 · +€2344.77')
-    expect(breakdown().textContent).toBe(`${L1} +€1906.36 · ${L2} +€438.41`)
-    expect([tile('Income').textContent, tile('Expenses').textContent, tile('Balance').textContent]).toEqual(['€4048.00', '€1228.42', '+€5216.83'])
+    expect(leftoverLine().textContent).toBe('Leftover from October 2026 · +€1780.60')
+    expect(breakdown().textContent).toBe(`${L1} +€1209.75 · ${L2} +€570.85`)
+    expect([tile('Income').textContent, tile('Expenses').textContent, tile('Balance').textContent]).toEqual(['€3400.00', '€1052.10', '+€4168.80'])
     expect(grey('Transfers ·')).toBeNull()
-    expect(grey('Starting balance ·').textContent).toBe('Starting balance · Joint +€52.48')
-    expect(periodResult().textContent).toBe('This month +€2872.06')
-    expect(availableText().textContent).toBe('Available €6445.25 · spent 19%')
+    expect(grey('Starting balance ·').textContent).toBe('Starting balance · Joint +€40.30')
+    expect(periodResult().textContent).toBe('This month +€2388.20')
+    expect(availableText().textContent).toBe('Available €5220.90 · spent 20%')
   })
 
   it('a mixed card (Paid by Joint, Received by Everyone): no transfers, no starting balance, BALANCE as before', () => {
@@ -244,49 +244,49 @@ describe('Money → top card with Joint (section 5; K221–K224)', () => {
     expect(grey('Transfers ·')).toBeNull()
     expect(grey('Starting balance ·')).toBeNull()
     expect(leftoverLine()).toBeNull()
-    expect(tile('Balance').textContent).toBe('+€3901.19')
+    expect(tile('Balance').textContent).toBe('+€3279.45')
   })
 
-  it('the € chips and the charts keep expenses / income only: Expenses €625.25 / €456.36 / €146.81 / €1228.42; Income €4048.00; Totals and TREND of the second person add up to €625.25', () => {
+  it('the € chips and the charts keep expenses / income only: Expenses €547.35 / €384.20 / €120.55 / €1052.10; Income €3400.00; Totals and TREND of the second person add up to €547.35', () => {
     load()
     page()
-    expect(chip('Expenses').textContent).toBe('€1228.42')
-    expect(chip('Income').textContent).toBe('€4048.00')
+    expect(chip('Expenses').textContent).toBe('€1052.10')
+    expect(chip('Income').textContent).toBe('€3400.00')
     for (const [name, value] of [
-      [L2, '€625.25'],
-      [L1, '€456.36'],
-      ['Joint', '€146.81'],
+      [L2, '€547.35'],
+      [L1, '€384.20'],
+      ['Joint', '€120.55'],
     ]) {
       paidBy(name)
       expect(chip('Expenses').textContent).toBe(value)
     }
     paidBy(L2)
-    expect(screen.getByRole('button', { name: /^Totals per category \(1\)/ }).textContent).toContain('€625.25')
+    expect(screen.getByRole('button', { name: /^Totals per category \(1\)/ }).textContent).toContain('€547.35')
     const trend = within(screen.getByRole('group', { name: /^Charts: No expenses/ }))
       .getAllByText((_, el) => el?.hasAttribute?.('data-bar'))
       .reduce((s, el) => s + Number(el.textContent), 0)
-    expect(Math.round(trend * 100) / 100).toBe(625.25)
+    expect(Math.round(trend * 100) / 100).toBe(547.35)
   })
 
-  it('December: "Leftover from November 2026 · +€5216.83" and the three accounts in the breakdown; "Joint now €525.67"', () => {
+  it('December: "Leftover from November 2026 · +€4168.80" and the three accounts in the breakdown; "Joint now €434.75"', () => {
     today(2026, 12, 15)
     load()
     page()
-    expect(leftoverLine().textContent).toBe('Leftover from November 2026 · +€5216.83')
-    expect(breakdown().textContent).toBe(`${L1} +€3798.00 · ${L2} +€893.16 · Joint +€525.67`)
-    expect(screen.getByText(/^Joint now/).textContent).toBe('Joint now €525.67')
+    expect(leftoverLine().textContent).toBe('Leftover from November 2026 · +€4168.80')
+    expect(breakdown().textContent).toBe(`${L1} +€2625.55 · ${L2} +€1108.50 · Joint +€434.75`)
+    expect(screen.getByText(/^Joint now/).textContent).toBe('Joint now €434.75')
     // K233: no Joint movement in December, but Joint's money before 01/12 is
-    // €525.67 → the "Received by: Joint" pill is on offer.
+    // €434.75 → the "Received by: Joint" pill is on offer.
     expect(pills('Received by')).toEqual(['Everyone', L1, L2, 'Joint'])
   })
 
-  it('December with a Joint transfer: both pills on Joint → "Leftover from November 2026 · +€525.67"', () => {
+  it('December with a Joint transfer: both pills on Joint → "Leftover from November 2026 · +€434.75"', () => {
     today(2026, 12, 15)
     load({ transfers: [...NOVEMBER.transfers, { id: 't-dec', transfer_date: '2026-12-02', from_code: P1, to_code: JOINT, amount: 10, note: null }] })
     page()
     both('Joint')
-    expect(leftoverLine().textContent).toBe('Leftover from November 2026 · +€525.67')
-    expect(tile('Balance').textContent).toBe('+€535.67')
+    expect(leftoverLine().textContent).toBe('Leftover from November 2026 · +€434.75')
+    expect(tile('Balance').textContent).toBe('+€444.75')
   })
 
   it('transfers not read yet, or offline: no transfer line, no leftover line, no bar (K196); read → shown', () => {
@@ -323,9 +323,9 @@ describe('Money → the pills (K216, K222)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Previous period' }))
     expect(pills('Paid by')).toEqual(['Everyone', L1, L2, 'Joint', SHARED])
     paidBy(L1)
-    expect(chip('Expenses').textContent).toBe('€1000.00')
+    expect(chip('Expenses').textContent).toBe('€740.25')
     paidBy(L2)
-    expect(chip('Expenses').textContent).toBe('€961.59')
+    expect(chip('Expenses').textContent).toBe('€779.15')
     paidBy(SHARED)
     expect(chip('Expenses').textContent).toBe('€268.58')
     expect(localStorage.getItem('money.expensePerson')).toBe('shared')
@@ -360,23 +360,23 @@ describe('Money → Transfers (K228–K231)', () => {
   const save = () => fireEvent.click(inForm().getByRole('button', { name: /^Save (transfer|starting balance)$/ }))
   const formProblem = () => form().querySelector('.text-red-400')?.textContent ?? ''
 
-  it('between Income and Orders: title, "+ Add transfer" (36 px), "Joint now €525.67", the closed bar "Transfers (4)"; open: newest first, texts and 36 px buttons', () => {
+  it('between Income and Orders: title, "+ Add transfer" (36 px), "Joint now €434.75", the closed bar "Transfers (4)"; open: newest first, texts and 36 px buttons', () => {
     load()
     page()
     const headings = screen.getAllByRole('heading').map((h) => h.textContent)
     expect(headings.indexOf('Transfers')).toBe(headings.indexOf('Income') + 1)
     expect(screen.getByRole('button', { name: 'Add transfer' }).className).toContain('min-h-9')
-    expect(screen.getByText(/^Joint now/).textContent).toBe('Joint now €525.67')
+    expect(screen.getByText(/^Joint now/).textContent).toBe('Joint now €434.75')
     expect(transfersBar().getAttribute('aria-expanded')).toBe('false')
     expect(transfersBar().textContent).toContain('Transfers (4)')
     openList()
     const rows = screen.getAllByRole('button', { name: 'Edit transfer' }).map((b) => b.closest('.rounded-2xl'))
     expect(rows.map((r) => r.querySelector('p').textContent)).toEqual([`${L2} → Joint`, `${L2} → Joint`, `${L1} → Joint`, 'Starting balance → Joint'])
     expect(rows[0].textContent).toContain('14/11/2026')
-    expect(rows[0].textContent).toContain('€20.00')
+    expect(rows[0].textContent).toContain('€15.00')
     expect(rows[1].textContent).toContain('TEST deposit')
     expect(rows[3].textContent).toContain('01/11/2026')
-    expect(rows[3].textContent).toContain('€52.48')
+    expect(rows[3].textContent).toContain('€40.30')
     for (const b of [...screen.getAllByRole('button', { name: 'Edit transfer' }), ...screen.getAllByRole('button', { name: 'Delete transfer' })]) expect(b.className).toContain('w-9 h-9')
     // Not affected by the person pills.
     paidBy(L1)
@@ -400,7 +400,7 @@ describe('Money → Transfers (K228–K231)', () => {
     expect(screen.getByText('This needs the database update supabase/033_transfers.sql')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Add transfer' })).toBeNull()
     expect(transfersBar()).toBeNull()
-    expect(tile('Balance').textContent).toBe('+€5164.35')
+    expect(tile('Balance').textContent).toBe('+€4128.50')
     expect(pills('Paid by')).toContain('Joint')
   })
 
@@ -482,9 +482,9 @@ describe('Money → Transfers (K228–K231)', () => {
     expect(inForm().queryByRole('group', { name: 'From' })).toBeNull()
     expect(inForm().queryByRole('group', { name: 'To' })).toBeNull()
     expect(form().textContent).toContain('To Joint')
-    fireEvent.change(inForm().getByLabelText('Amount (€)'), { target: { value: '35,67' } })
+    fireEvent.change(inForm().getByLabelText('Amount (€)'), { target: { value: '12,34' } })
     save()
-    expect(formProblem()).toBe('Joint already has a starting balance (€52.48 on 01/11/2026). Change that one instead.')
+    expect(formProblem()).toBe('Joint already has a starting balance (€40.30 on 01/11/2026). Change that one instead.')
     fireEvent.change(inForm().getByLabelText('Date'), { target: { value: '19/11/2026' } })
     fireEvent.blur(inForm().getByLabelText('Date'))
     save()
@@ -492,15 +492,15 @@ describe('Money → Transfers (K228–K231)', () => {
     expect(db.calls).toEqual([])
   })
 
-  it('a first starting balance: "Save starting balance" → toast "Starting balance saved · Joint · €52.48"', async () => {
+  it('a first starting balance: "Save starting balance" → toast "Starting balance saved · Joint · €40.30"', async () => {
     load({ transfers: NOVEMBER.transfers.filter((t) => t.from_code) })
     page()
     fireEvent.click(screen.getByRole('button', { name: 'Add transfer' }))
     fireEvent.click(within(inForm().getByRole('group', { name: 'Kind' })).getByRole('button', { name: 'Starting balance' }))
-    fireEvent.change(inForm().getByLabelText('Amount (€)'), { target: { value: '52,48' } })
+    fireEvent.change(inForm().getByLabelText('Amount (€)'), { target: { value: '40,30' } })
     save()
-    await waitFor(() => expect(toast()?.message).toBe('Starting balance saved · Joint · €52.48'))
-    expect(db.calls[0].rows[0]).toMatchObject({ from_code: null, to_code: JOINT, amount: 52.48 })
+    await waitFor(() => expect(toast()?.message).toBe('Starting balance saved · Joint · €40.30'))
+    expect(db.calls[0].rows[0]).toMatchObject({ from_code: null, to_code: JOINT, amount: 40.3 })
   })
 
   it('pencil "Edit transfer": the same card filled in, the kind kept; "Transfer changed" with Undo putting the old values back', async () => {
@@ -510,16 +510,16 @@ describe('Money → Transfers (K228–K231)', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Edit transfer' })[1])
     expect(screen.getByText('Edit transfer', { selector: 'p' })).toBeTruthy()
     expect(inForm().queryByRole('group', { name: 'Kind' })).toBeNull()
-    expect(inForm().getByLabelText('Amount (€)').value).toBe('300.00')
+    expect(inForm().getByLabelText('Amount (€)').value).toBe('250.00')
     expect(within(inForm().getByRole('group', { name: 'From' })).getByRole('button', { name: L2 }).getAttribute('aria-pressed')).toBe('true')
-    fireEvent.change(inForm().getByLabelText('Amount (€)'), { target: { value: '310' } })
+    fireEvent.change(inForm().getByLabelText('Amount (€)'), { target: { value: '260' } })
     save()
     await waitFor(() => expect(toast()?.message).toBe('Transfer changed'))
-    expect(db.calls[0]).toMatchObject({ op: 'update', id: 't-1', values: { amount: 310, from_code: P2, to_code: JOINT } })
-    expect(screen.getByText(/^Joint now/).textContent).toBe('Joint now €535.67')
+    expect(db.calls[0]).toMatchObject({ op: 'update', id: 't-1', values: { amount: 260, from_code: P2, to_code: JOINT } })
+    expect(screen.getByText(/^Joint now/).textContent).toBe('Joint now €444.75')
     await act(async () => runToastAction(toast().id))
-    await waitFor(() => expect(db.calls.at(-1)).toMatchObject({ op: 'update', id: 't-1', values: { amount: 300, note: 'TEST deposit' } }))
-    expect(screen.getByText(/^Joint now/).textContent).toBe('Joint now €525.67')
+    await waitFor(() => expect(db.calls.at(-1)).toMatchObject({ op: 'update', id: 't-1', values: { amount: 250, note: 'TEST deposit' } }))
+    expect(screen.getByText(/^Joint now/).textContent).toBe('Joint now €434.75')
   })
 
   it('trash "Delete transfer": gone at once, "Transfer deleted" with Undo putting the same row back (same id)', async () => {
@@ -531,7 +531,7 @@ describe('Money → Transfers (K228–K231)', () => {
     expect(transfersBar().textContent).toContain('Transfers (3)')
     await act(async () => runToastAction(toast().id))
     await waitFor(() => expect(db.calls.at(-1)).toMatchObject({ op: 'upsert' }))
-    expect(db.calls.at(-1).rows[0]).toMatchObject({ id: 't-3', amount: 20 })
+    expect(db.calls.at(-1).rows[0]).toMatchObject({ id: 't-3', amount: 15 })
     expect(transfersBar().textContent).toContain('Transfers (4)')
   })
 })
@@ -554,23 +554,23 @@ describe('Money → Joint before the period (K233) and "Joint now" (K234)', () =
       tr.listeners.forEach((l) => l())
     })
 
-  it('fixture A, Month: November pill shown (K222), "Joint now €525.67"; October hidden, "Joint now €0.00"', () => {
+  it('fixture A, Month: November pill shown (K222), "Joint now €434.75"; October hidden, "Joint now €0.00"', () => {
     load()
     page()
     expect(pills('Received by')).toEqual(withJoint)
-    expect(jointNow()).toBe('Joint now €525.67')
+    expect(jointNow()).toBe('Joint now €434.75')
     prev()
     expect(pills('Received by')).toEqual(withoutJoint)
     expect(jointNow()).toBe('Joint now €0.00')
   })
 
-  it('fixture A, Week: 16–22 Nov shown (K233) €525.67; 9–15 Nov shown (K222) €525.67; 2–8 Nov shown (K233) €52.48; Joint/Joint in Week: no leftover, no "This month", no bar (K169)', () => {
+  it('fixture A, Week: 16–22 Nov shown (K233) €434.75; 9–15 Nov shown (K222) €434.75; 2–8 Nov shown (K233) €40.30; Joint/Joint in Week: no leftover, no "This month", no bar (K169)', () => {
     load()
     page()
     periodPill('Week')
     expect(screen.getByRole('button', { name: '16 Nov – 22 Nov 2026' })).toBeTruthy()
     expect(pills('Received by')).toEqual(withJoint)
-    expect(jointNow()).toBe('Joint now €525.67')
+    expect(jointNow()).toBe('Joint now €434.75')
     both('Joint')
     expect(leftoverLine()).toBeNull()
     expect(periodResult()).toBeNull()
@@ -578,45 +578,45 @@ describe('Money → Joint before the period (K233) and "Joint now" (K234)', () =
     prev()
     expect(screen.getByRole('button', { name: '9 Nov – 15 Nov 2026' })).toBeTruthy()
     expect(pills('Received by')).toEqual(withJoint)
-    expect(jointNow()).toBe('Joint now €525.67')
+    expect(jointNow()).toBe('Joint now €434.75')
     prev()
     expect(screen.getByRole('button', { name: '2 Nov – 8 Nov 2026' })).toBeTruthy()
     expect(pills('Received by')).toEqual(withJoint)
-    expect(jointNow()).toBe('Joint now €52.48')
+    expect(jointNow()).toBe('Joint now €40.30')
     expect(chosen('Received by')).toBe('Joint')
   })
 
-  it('fixture A, December (today 15/12): pill shown (K233); both pills Joint → Leftover from November 2026 · +€525.67, €0.00, €0.00, +€525.67, "This month €0.00" (normal colour), Available €525.67 · spent 0%; "Joint now €525.67"', () => {
+  it('fixture A, December (today 15/12): pill shown (K233); both pills Joint → Leftover from November 2026 · +€434.75, €0.00, €0.00, +€434.75, "This month €0.00" (normal colour), Available €434.75 · spent 0%; "Joint now €434.75"', () => {
     today(2026, 12, 15)
     load()
     page()
     expect(pills('Received by')).toEqual(withJoint)
-    expect(jointNow()).toBe('Joint now €525.67')
+    expect(jointNow()).toBe('Joint now €434.75')
     both('Joint')
-    expect(leftoverLine().textContent).toBe('Leftover from November 2026 · +€525.67')
-    expect([tile('Income').textContent, tile('Expenses').textContent, tile('Balance').textContent]).toEqual(['€0.00', '€0.00', '+€525.67'])
+    expect(leftoverLine().textContent).toBe('Leftover from November 2026 · +€434.75')
+    expect([tile('Income').textContent, tile('Expenses').textContent, tile('Balance').textContent]).toEqual(['€0.00', '€0.00', '+€434.75'])
     expect(periodResult().textContent).toBe('This month €0.00')
     const tone = periodResult().querySelector('span').className
     expect(tone).not.toContain(GREEN)
     expect(tone).not.toContain(RED)
-    expect(availableText().textContent).toBe('Available €525.67 · spent 0%')
-    expect(jointNow()).toBe('Joint now €525.67')
+    expect(availableText().textContent).toBe('Available €434.75 · spent 0%')
+    expect(jointNow()).toBe('Joint now €434.75')
   })
 
-  it('fixture B (Joint €600.00 on 20/11; today 15/12): November Joint/Joint BALANCE −€74.33 and "Joint now −€74.33"; December: no leftover line on the Joint card (K166), the pill still shown, "Joint now −€74.33"', () => {
+  it('fixture B (Joint €600.00 on 20/11; today 15/12): November Joint/Joint BALANCE −€165.25 and "Joint now −€165.25"; December: no leftover line on the Joint card (K166), the pill still shown, "Joint now −€165.25"', () => {
     today(2026, 12, 15)
     load({ extraExpenses: [JOINT_600] })
     page()
     prev()
     both('Joint')
-    expect(tile('Balance').textContent).toBe('−€74.33')
-    expect(jointNow()).toBe('Joint now −€74.33')
+    expect(tile('Balance').textContent).toBe('−€165.25')
+    expect(jointNow()).toBe('Joint now −€165.25')
     next()
     expect(screen.getByRole('button', { name: 'December 2026' })).toBeTruthy()
     expect(pills('Received by')).toEqual(withJoint)
     expect(chosen('Received by')).toBe('Joint')
     expect(leftoverLine()).toBeNull()
-    expect(jointNow()).toBe('Joint now −€74.33')
+    expect(jointNow()).toBe('Joint now −€165.25')
   })
 
   it('remembered (today 15/12): "Joint" chosen in November → December keeps it → October: hidden → "Everyone" (remembered)', () => {
@@ -649,7 +649,7 @@ describe('Money → Joint before the period (K233) and "Joint now" (K234)', () =
     expect(jointNow()).toBeNull()
     act(() => setOnlineForTest(true))
     expect(chosen('Received by')).toBe('Joint')
-    expect(jointNow()).toBe('Joint now €525.67')
+    expect(jointNow()).toBe('Joint now €434.75')
   })
 
   it('the rows before the period not read yet (transfers known): no K233 pill of its own, but a remembered "Joint" is never reset (October); "Joint now" hidden; once read → October hides it → "Everyone"', () => {
@@ -680,10 +680,10 @@ describe('Money → Joint before the period (K233) and "Joint now" (K234)', () =
     data.beforeLoaded = true
     reread()
     expect(pills('Received by')).toEqual(withJoint)
-    expect(jointNow()).toBe('Joint now €525.67')
+    expect(jointNow()).toBe('Joint now €434.75')
   })
 
-  it('before 033 (the table missing = no transfers, known): no crash; December shows the pill (Joint −€146.81 before 01/12) with no leftover line on the Joint card; November hides it (€0.00 before 01/11, no Joint income or transfer)', () => {
+  it('before 033 (the table missing = no transfers, known): no crash; December shows the pill (Joint −€120.55 before 01/12) with no leftover line on the Joint card; November hides it (€0.00 before 01/11, no Joint income or transfer)', () => {
     today(2026, 12, 15)
     load({ transfers: [], state: { missing: true } })
     page()

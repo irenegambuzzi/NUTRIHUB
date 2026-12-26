@@ -55,7 +55,7 @@ Contents
      with durables, the search over all names of a card
    - 9T. MONEY photos apart from SHOP (K319–K325, decided 24/12, as built;
      no SQL)
-   - 9U. Accounts (K9, K257–K263, K328–K343, decided 25–26/12, as built; SQL
+   - 9U. Accounts (K9, K257–K263, K328–K344, decided 25–26/12, as built; SQL
      035): "From account" / "To account", balances, debts, corrections, vouchers
 10. Risks and decisions
 
@@ -107,8 +107,9 @@ toasts, code, comments, commit messages — is English.
 - Phone first: tap targets ≥ 36 px (`min-h-9`), no horizontal scroll, inline
   rows rather than popups where the brief says "no popups".
 - This repo is public: real bank or wallet names, real balances and real income
-  are never written in this plan (nor real totals of a person or the household:
-  leftover, deposits). Write "the real balance", "€x" or made-up examples (9U K343).
+  are never written in the plan, the code, the tests or a commit message (nor real
+  totals of a person or the household: leftover, deposits). Write "the real
+  balance", "€x" or made-up examples (9U K343, K344).
 - Texts say "device", never "phone": the household uses computers, iPhones and an iPad (9P K240).
 
 **Finish every round with:** `npm test` (all green), `npm run lint`,
@@ -7689,7 +7690,7 @@ database and shows live on every device. It is no longer lost when the screen
 closes, the app loads again, or another device opens it. "Reopen purchase" and
 "Undo" of a SHOP purchase give back everything typed for it. No new table, SQL
 or package: the existing `household_settings` (`key`, `value`, `updated_at`)
-is used, only its keys starting `confirm_draft:`. Next decision number: K341
+is used, only its keys starting `confirm_draft:`. Next decision number: K345
 (after 9U).
 
 **What is kept, one row per field** (`src/lib/confirmDraft.js`):
@@ -7792,7 +7793,7 @@ category and the 1× label are put right on the card, different things with a
 similar name can be lines of their own, and the order is that of the receipt.
 
 **Cancelled 23/12:** reading receipt photos with AI (round 8) and the Telegram
-bot (K176). Neither is built. Next decision number: **K341** (after 9U; K311–K313 were
+bot (K176). Neither is built. Next decision number: **K345** (after 9U; K311–K313 were
 built in 9S; K315 is the order of work).
 
 **Decisions**
@@ -7897,7 +7898,7 @@ browser with made-up data at 390 and 1280 px; not on an iPhone.
 **Goal.** The same "bought" total on every SHOP screen, receipt photos in
 MONEY, old photos deleted at once, "Add to HOME" that is not on by itself for
 a new name, "Edit expense" that corrects its purchase too, and a search that
-reads all names of a card together. Next decision number: **K341** (9U).
+reads all names of a card together. Next decision number: **K345** (9U).
 
 **Decisions**
 
@@ -8013,7 +8014,7 @@ tests; the headings measured in a browser at 320, 375, 390, 768 and 1280 px.
 
 **Goal.** Receipt photos of MONEY live and go with their purchase in MONEY,
 and SHOP → Receipts is about SHOP only. The items of a purchase are listed as
-on the receipt. Next decision number: **K341** (9U).
+on the receipt. Next decision number: **K345** (9U).
 
 **Words.** A SHOP purchase has `shopping_trips.source` 'shop'; a MONEY purchase
 'money' or 'merged'. A SHOP photo is on a SHOP purchase or on none; a MONEY
@@ -8101,12 +8102,12 @@ and 390 px: the page can't be moved sideways; not on an iPhone.
 
 ---
 
-### 9U. Accounts (K9, K257–K263, K328–K343, decided 25–26/12, as built; SQL 035)
+### 9U. Accounts (K9, K257–K263, K328–K344, decided 25–26/12, as built; SQL 035)
 
 **Goal.** MONEY knows which account the money left or arrived in, so that
 BALANCE is what the bank says. "Paid by" stays *whose cost it is*; new is "From
 account" (income: "To account"), *which account it moved*. Next decision number:
-**K344**.
+**K345**.
 
 **The start.** S = the earliest `opening_date` of all accounts, always read from
 the data, never written in the code. A row dated before S has no account, changes
@@ -8206,8 +8207,12 @@ the app. Code, SQL, tests and this plan only say "Bank A", "Wallet A", "Cash A",
   real balances or totals of a person or the household (balance, leftover,
   income, deposits): they became "the real balance" or "€x" in 9C, 9O and 9P,
   and the rule is in section 0. Rules, reasons and numbers K stay. Prices of things
-  bought and made-up examples may stay. Tests and fixtures are unchanged, and the
+  bought and made-up examples may stay. Tests and fixtures followed in K344. The
   Git history is not rewritten.
+- **K344** (26/12, tests and comments only) The real amounts of the household in
+  tests, fixtures and one code comment became made-up ones; what each test checks
+  is the same, and so is the app. The rule in section 0 now holds for the plan,
+  the code, the tests and the commit messages. Prices of things bought may stay.
 
 **The top card** (`src/lib/leftover.js` `bankCard`). A period that ends before S,
 or an account in this scope without its opening balance: as before. Else BALANCE

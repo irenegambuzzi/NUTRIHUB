@@ -24,8 +24,8 @@ const toneOf = (n) => (n > 0 ? 'text-[var(--color-money-in)]' : n < 0 ? 'text-[v
 // `moves` (plan 9P K221–K223, lib/leftover `periodMoves`): null, or the
 // period's transfers and starting balance of this account (or the
 // household's starting balances): BALANCE and "This month" include them,
-// and each has a grey line under the tiles ("Transfers · {label} −€320.00",
-// "Starting balance · Joint +€52.48"). They are never in INCOME or
+// and each has a grey line under the tiles ("Transfers · {label} −€x",
+// "Starting balance · Joint +€x"). They are never in INCOME or
 // EXPENSES.
 export function MoneySummary({ income, expenses, incomePerson = 'all', expensesPerson = 'all', expensesNote = '', leftover = null, available = null, moves = null }) {
   const net = (moves?.netCents ?? 0) / 100
