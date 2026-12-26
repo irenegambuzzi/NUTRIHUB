@@ -9,7 +9,7 @@ import { localDateString } from '../../lib/week'
 import { payerLabel } from '../../lib/sharedParts'
 import { isStartingBalance } from '../../lib/transfers'
 import {
-  ACCOUNT_KINDS, CORRECTION, EXPIRED, VOUCHER, accountList, accountMovements, accountName, accountTransferText, accountsStart, balancesOn, correctionMonths, dayText, debtText, debtsOf,
+  ACCOUNT_KINDS, CORRECTION, EXPIRED, VOUCHER, accountLimits, accountList, accountMovements, accountName, accountTransferText, accountsStart, balancesOn, canArchive, canDelete, correctionMonths, dayText, debtText, debtsOf,
   euroText, isUsed, lastCheckText, ownedBy, signedText, toCents, totalOn, withoutAccount, withoutAccountText,
 } from '../../lib/accounts'
 import { deleteTransfer } from '../../hooks/useTransfers'
@@ -65,7 +65,8 @@ export function AccountsSection({ accounts, rows, from, to, transfers, orders = 
         close()
       }}
       rows={rows}
-      used={!rows || isUsed(account, rows, orders)}
+      orders={orders}
+      used={rows ? isUsed(account, rows, orders) : null}
       shopName={shopName}
       isOpen={isOpen}
       onForm={open}
@@ -188,14 +189,13 @@ const Tag = ({ children, className }) => <span className={cn('px-2 py-0.5 rounde
 
 // One account: its balance today; tapped, what can be done with it and what
 // moved in it since the last check (or all of it).
-function AccountRow({ account, accounts, balance, known, today, open, onToggle, rows, used, shopName, isOpen, onForm, onClose }) {
+function AccountRow({ account, accounts, balance, known, today, open, onToggle, rows, orders, used, shopName, isOpen, onForm, onClose }) {
   const [all, setAll] = useState(false)
   const started = account.opening_date <= today
   const unset = account.opening_amount == null
   const since = all ? null : account.last_check_date
   const moves = open && rows ? accountMovements(account, rows, accounts, { since, shopName }) : []
-  const canArchive = !account.is_main && balance === 0
-  const only = !accounts.some((a) => a.owner_code === account.owner_code && a.id !== account.id)
+  const limits = open ? accountLimits(account, accounts, { used, balance }) : []
   const action = 'min-h-9 px-3 py-1.5 text-xs'
   return (
     <div className="rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-sm text-xs">
@@ -243,24 +243,22 @@ function AccountRow({ account, accounts, balance, known, today, open, onToggle, 
                 Bring back
               </Button>
             ) : (
-              canArchive && (
+              canArchive(account, balance) && (
                 <Button variant="ghost" className={action} onClick={() => changeAccount(account, { archived_at: new Date().toISOString() }, `${account.name} archived`)}>
                   Archive
                 </Button>
               )
             )}
-            {!used && (!account.is_main || only) && (
+            {canDelete(account, accounts, used) && (
               <Button variant="danger" className={action} onClick={() => deleteAccount(account)}>
                 <Trash2 size={13} /> Delete
               </Button>
             )}
           </div>
-          {used && known && !canArchive && !account.archived_at && (
-            <p className="text-[10px] text-[var(--color-text-muted)]">{account.is_main ? 'To archive it, first make another account the main one.' : 'It can be archived once its balance is €0.00.'}</p>
-          )}
+          {limits.length > 0 && <p className="text-[11px] text-[var(--color-text-muted)] break-words">{limits.join(' ')}</p>}
 
           {isOpen('check', account.id) && <CheckBalanceForm account={account} balance={balance} onClose={onClose} />}
-          {isOpen('account', account.id) && <AccountForm initial={account} accounts={accounts} rows={rows} onClose={onClose} />}
+          {isOpen('account', account.id) && <AccountForm initial={account} accounts={accounts} rows={rows} orders={orders} onClose={onClose} />}
           {isOpen('expired', account.id) && <ExpiredForm account={account} balance={balance ?? 0} onClose={onClose} />}
 
           {rows && (

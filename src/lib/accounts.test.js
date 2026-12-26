@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  accountLimits, canArchive, canDelete, firstUse, ownerProblem,
   NOT_READ_YET, VOUCHER_NO_TRANSFER, inTransfers, kindProblem, transferChoices, transferMainOn,
   accountList, accountTransferProblem, amountDayProblem, isUsed, newAccountDay,
   accountChoices, accountMovements, accountOf, accountProblem, accountTransferText, accountsStart, adjustedLabel, assignText, balancesOn, changedAccount,
@@ -317,6 +318,38 @@ describe('the "Accounts" section', () => {
     expect(withoutAccount(accounts, { ...NONE, transfers: [bare] })).toMatchObject({ count: 1, intoVouchers: 1 })
     expect(withoutAccount(ALL, { ...NONE, transfers: [bare] })).toMatchObject({ count: 1, fillable: 1, intoVouchers: 0 })
     expect(withoutAccount(accounts, { ...NONE, expenses: [expense(5, 'joint', null)] })).toMatchObject({ fillable: 1, intoVouchers: 0 })
+  })
+
+  it('the first day an account is used: any row, part of one, or an order (K342)', () => {
+    const rows = { ...NONE, expenses: [expense(3, 'joint', [part(CASH_A, 1), part(JOINT, 2)], '2027-01-12')], transfers: [transfer(1, BANK_A, JOINT, '2027-01-08')] }
+    expect([firstUse(JOINT, rows), firstUse(CASH_A, rows), firstUse(WALLET_A, rows)]).toEqual(['2027-01-08', '2027-01-12', null])
+    expect(firstUse(JOINT, rows, [{ account_id: JOINT.id, order_date: '2027-01-03' }])).toBe('2027-01-03')
+  })
+
+  it('the owner changes only while nothing uses the account, and never leaves the others without a main one (K342)', () => {
+    expect(ownerProblem(CASH_A, 'irene', ALL, true)).toBe('')
+    expect(ownerProblem(CASH_A, 'joint', ALL, false)).toBe('')
+    expect(ownerProblem(CASH_A, 'joint', ALL, null)).toBe(NOT_READ_YET)
+    expect(ownerProblem(CASH_A, 'joint', ALL, true)).toContain("can't change any more")
+    expect(ownerProblem(BANK_A, 'joint', ALL, false)).toBe('"Bank A" is the main account: first make another account the main one.')
+    expect(ownerProblem(JOINT, 'irene', ALL, false)).toContain('first add another account of Joint (not vouchers)')
+    expect(ownerProblem(BANK_B, 'joint', ALL, false)).toBe('')
+  })
+
+  it('what can\'t be done with an account says why (K342)', () => {
+    const limits = (a, used, balance, list = ALL) => accountLimits(a, list, { used, balance })
+    expect([canDelete(CASH_A, ALL, false), canDelete(CASH_A, ALL, true), canDelete(CASH_A, ALL, null), canDelete(BANK_A, ALL, false), canDelete(BANK_B, ALL, false)]).toEqual([true, false, false, false, true])
+    expect([canArchive(CASH_A, 0), canArchive(CASH_A, 1), canArchive(CASH_A, null), canArchive(BANK_A, 0)]).toEqual([true, false, false, false])
+    expect(limits(CASH_A, false, 0)).toEqual([])
+    expect(limits(CASH_A, true, 0)).toEqual(["Entries use it, so it can't be deleted, only archived."])
+    expect(limits(CASH_A, false, 5)).toEqual(['It can be archived once its balance is €0.00.'])
+    expect(limits(CASH_A, false, null)).toEqual(['To archive it, first set its opening balance.'])
+    expect(limits(BANK_A, false, 0)).toEqual(['To archive or delete it, first make another account the main one.'])
+    expect(limits(BANK_A, true, 0)[1]).toBe('To archive it, first make another account the main one.')
+    expect(limits(BANK_B, false, 0)).toEqual(['To archive it, first add another account of Akbar (not vouchers) and make it the main one.'])
+    expect(limits(VOUCHERS, false, 0)).toEqual(["Vouchers can't become the main account."])
+    expect(limits({ ...CASH_A, archived_at: 'x' }, true, 0)).toEqual(["Entries use it, so it can't be deleted."])
+    expect(limits(CASH_A, null, null)).toHaveLength(1)
   })
 
   it('a new account starts with the others in their first month, later today', () => {

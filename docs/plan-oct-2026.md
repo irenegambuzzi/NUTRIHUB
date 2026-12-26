@@ -55,7 +55,7 @@ Contents
      with durables, the search over all names of a card
    - 9T. MONEY photos apart from SHOP (K319–K325, decided 24/12, as built;
      no SQL)
-   - 9U. Accounts (K9, K257–K263, K328–K341, decided 25–26/12, as built; SQL
+   - 9U. Accounts (K9, K257–K263, K328–K342, decided 25–26/12, as built; SQL
      035): "From account" / "To account", balances, debts, corrections, vouchers
 10. Risks and decisions
 
@@ -8099,12 +8099,12 @@ and 390 px: the page can't be moved sideways; not on an iPhone.
 
 ---
 
-### 9U. Accounts (K9, K257–K263, K328–K341, decided 25–26/12, as built; SQL 035)
+### 9U. Accounts (K9, K257–K263, K328–K342, decided 25–26/12, as built; SQL 035)
 
 **Goal.** MONEY knows which account the money left or arrived in, so that
 BALANCE is what the bank says. "Paid by" stays *whose cost it is*; new is "From
 account" (income: "To account"), *which account it moved*. Next decision number:
-**K342**.
+**K343**.
 
 **The start.** S = the earliest `opening_date` of all accounts, always read from
 the data, never written in the code. A row dated before S has no account, changes
@@ -8150,7 +8150,8 @@ the app. Code, SQL, tests and this plan only say "Bank A", "Wallet A", "Cash A",
 - **K331** Small rules: a balance may be below zero (red); more vouchers than
   there are is only a yellow line; a balance that isn't 0 is normal and never
   warned about; today's balances don't count rows dated later.
-- **K332** The owner of an account stays. Moving it = a new account, a transfer of
+- **K332** The owner of an account stays once an entry uses it (before that:
+  K342). Moving it = a new account, a transfer of
   the rest, and archiving the old one (only at €0.00, never a main account).
 - **K333** "Vouchers expired": part or all of the balance, no expense, no
   correction, its own label EXPIRED.
@@ -8183,6 +8184,22 @@ the app. Code, SQL, tests and this plan only say "Bank A", "Wallet A", "Cash A",
   - An account used in a transfer can't become vouchers (its form says so).
   - "Use the main accounts" waits, and says why, while it would put a transfer
     on a main account that is vouchers.
+- **K342** (26/12, app only: 035 checks all of it already) "Edit" of an account
+  also changes:
+  - "Whose account", while no entry or order uses it; after that it is a text
+    with its reason. A main account whose owner has other accounts first needs
+    another main one.
+  - "Starts on", as long as it isn't after the first entry that uses the
+    account (the form names that day; the database refuses a later one and its
+    message shows). When it changes, a yellow line reminds that "Opening
+    balance" is what was in the account at the start of that day.
+  - An earlier start: the entries in between have no account, so "N entries have
+    no account yet" and "Use the main accounts" (K339) show at once.
+  - Undo puts every old value back; the database refuses it once an entry uses
+    the account in a way the old values don't allow.
+  - An account in use is only archived (at €0.00, not the main one), one that
+    isn't can be deleted. Under an opened account a grey line says why Archive,
+    Delete or, for vouchers, "Make main account" isn't there.
 
 **The top card** (`src/lib/leftover.js` `bankCard`). A period that ends before S,
 or an account in this scope without its opening balance: as before. Else BALANCE
@@ -8253,6 +8270,11 @@ files, 3117 tests; lint without warnings, build ok. Looked at in a browser with
 made-up data at 375 and 320 px (before 035, empty table, accounts that start next
 month, running, offline): the page can't be moved sideways, and the new buttons are
 36 px or more; the calendar icon inside every date field stays 28 px as before.
+Not on an iPhone, and not on the real database.
+
+K341 and K342 (26/12): tests in `src/lib/accounts.test.js` and
+`supabase/accountsSection.test.jsx` (over the real 035), and looked at in a browser
+with made-up data at 375 and 320 px: nothing moves sideways, buttons 36 px or more.
 Not on an iPhone, and not on the real database.
 
 ---

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Plus, X } from 'lucide-react'
+import { AlertTriangle, Check, Plus, X } from 'lucide-react'
 import { Button } from '../ui/Button'
 import { DateField } from '../ui/DateField'
 import { Input, Label } from '../ui/Field'
@@ -15,8 +15,8 @@ import { ACCOUNT_OPTIONS, JOINT, PAYER_MISSING } from '../../lib/payers'
 import { payerLabel } from '../../lib/sharedParts'
 import { typedAmount } from '../../lib/transfers'
 import {
-  ACCOUNT_KINDS, VOUCHER, accountById, accountProblem, accountTransferProblem, accountsStart, amountDayProblem, dayText, euroText, fromCents,
-  hasAccountsOn, isVoucher, kindProblem, lastCheckText, newAccountDay, signedText, toCents, transferChoices, transferMainOn,
+  ACCOUNT_KINDS, VOUCHER, accountById, accountProblem, accountTransferProblem, accountsStart, amountDayProblem, dayText, euroText, firstUse, fromCents,
+  hasAccountsOn, isUsed, isVoucher, kindProblem, lastCheckText, newAccountDay, ownerProblem, signedText, toCents, transferChoices, transferMainOn,
 } from '../../lib/accounts'
 import { addTransfer, updateTransfer } from '../../hooks/useTransfers'
 import { addAccount, changeAccount, changeEntry, changeSettlement, correctionToExpense, saveCheckMatches, saveCorrection, saveExpired, settleDebt } from '../../hooks/useAccounts'
@@ -173,10 +173,12 @@ function useSave(onClose) {
 
 // ── An account ────────────────────────────────────────────────────
 
-// "+ Add account" / "Edit". The owner and the first day are chosen once
-// (K332): another owner is a new account and a transfer of the rest.
-// `rows`: what uses the accounts (hooks/useAccounts useAccountRows), to edit one.
-export function AccountForm({ initial = null, accounts, rows = null, onClose }) {
+// "+ Add account" / "Edit". The owner can change while nothing uses the
+// account (K342; after that another owner is a new account, K332), the first
+// day as long as it isn't after its first entry: the database checks both.
+// To edit one: `rows` and `orders`, what uses the accounts (rows from
+// hooks/useAccounts useAccountRows; null: not known now).
+export function AccountForm({ initial = null, accounts, rows = null, orders = [], onClose }) {
   const [id] = useState(() => initial?.id ?? crypto.randomUUID())
   const [name, setName] = useState(initial?.name ?? '')
   const [owner, setOwner] = useState(initial?.owner_code ?? '')
@@ -187,6 +189,8 @@ export function AccountForm({ initial = null, accounts, rows = null, onClose }) 
   const [place, setPlace] = useState(String(initial?.sort ?? Math.max(0, ...accounts.map((a) => a.sort ?? 0)) + 1))
   const { busy, problem, setProblem, run } = useSave(onClose)
   const cents = signedCents(opening)
+  const used = initial && rows ? isUsed(initial, rows, orders) : null
+  const first = used ? firstUse(initial, rows, orders) : null
   const changed = (set) => (value) => {
     set(value)
     setProblem('')
@@ -194,9 +198,9 @@ export function AccountForm({ initial = null, accounts, rows = null, onClose }) 
 
   const save = () => {
     const sort = Number(place)
-    const found = accountProblem({ name, owner, openingDate: day, dateOk, amountText: opening.text, amount: cents }, accounts, initial?.id) || (initial ? kindProblem(initial, kind, rows) : '') || (Number.isInteger(sort) && sort >= 0 ? '' : 'The place in the list is a whole number, like 2.')
-    const row = { name: name.trim(), kind, opening_amount: opening.text.trim() ? fromCents(cents) : null, sort }
-    run(found, () => (initial ? changeAccount(initial, row, `${row.name} changed`) : addAccount(id, { ...row, owner_code: owner, opening_date: day })))
+    const found = accountProblem({ name, owner, openingDate: day, dateOk, amountText: opening.text, amount: cents }, accounts, initial?.id) || (initial ? ownerProblem(initial, owner, accounts, used) || kindProblem(initial, kind, rows) : '') || (Number.isInteger(sort) && sort >= 0 ? '' : 'The place in the list is a whole number, like 2.')
+    const row = { name: name.trim(), owner_code: owner, kind, opening_date: day, opening_amount: opening.text.trim() ? fromCents(cents) : null, sort }
+    run(found, () => (initial ? changeAccount(initial, row, `${row.name} changed`) : addAccount(id, row)))
   }
 
   return (
@@ -205,23 +209,32 @@ export function AccountForm({ initial = null, accounts, rows = null, onClose }) 
         <Label>Name</Label>
         <Input value={name} onChange={(e) => changed(setName)(e.target.value)} aria-label="Name" placeholder="e.g. Bank, Cash, Vouchers" />
       </div>
-      {initial ? (
-        <Grey>
-          Account of {payerLabel(initial.owner_code)} since {dayText(initial.opening_date)}. The owner stays: for another owner add a new account and transfer the rest.
-        </Grey>
+      {initial && used !== false ? (
+        <div>
+          <Label>Whose account</Label>
+          <p className="text-sm text-[var(--color-text)]">{payerLabel(initial.owner_code)}</p>
+          <Grey>
+            {used === null
+              ? 'What uses this account is not read yet: only then its owner can change.'
+              : `Entries use it, so its owner can't change any more: for another owner add a new account${initial.kind === VOUCHER ? '' : ' and transfer the rest'}.`}
+          </Grey>
+        </div>
       ) : (
         <Pills label="Whose account" options={ACCOUNT_OPTIONS} value={owner} onChange={changed(setOwner)} />
       )}
       <Pills label="Kind" options={ACCOUNT_KINDS} value={kind} onChange={changed(setKind)} />
-      {!initial && (
-        <div>
-          <DayField label="Starts on" value={day} onChange={changed(setDay)} onValidity={setDateOk} />
-          <Grey>Only entries from this day on can use it.</Grey>
-        </div>
-      )}
+      <div>
+        <DayField label="Starts on" value={day} onChange={changed(setDay)} onValidity={setDateOk} />
+        <Grey>Only entries from this day on can use it.{first && ` The first one is of ${dayText(first)}: it can't start later than that.`}</Grey>
+      </div>
       <div>
         <SignedAmount label="Opening balance (€)" value={opening} onChange={changed(setOpening)} />
-        <Grey>What was in it at the start of {initial ? dayText(initial.opening_date) : 'that day'}. Leave it empty if you don't know it yet.</Grey>
+        <Grey>What was in it at the start of {initial && day ? dayText(day) : 'that day'}. Leave it empty if you don't know it yet.</Grey>
+        {initial && day && dateOk && day !== initial.opening_date && (
+          <p role="status" className="mt-1 text-[11px] text-amber-300 flex items-start gap-1.5">
+            <AlertTriangle size={12} className="mt-0.5 shrink-0" /> The start changes from {dayText(initial.opening_date)} to {dayText(day)}: check that this is what was in it at the start of {dayText(day)}.
+          </p>
+        )}
       </div>
       <div>
         <Label>Place in the list</Label>

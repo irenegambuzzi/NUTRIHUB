@@ -440,6 +440,50 @@ export function accountList({ transfers = [], entries = [], settlements = [] }, 
 // Whether anything uses the account (then it can only be archived).
 export const isUsed = (account, rows, orders = []) => movementsIn(rows).some((m) => m.account_id === account.id) || orders.some((o) => o.account_id === account.id)
 
+// The first day anything uses the account (null: nothing does): it can't
+// start later than that.
+export function firstUse(account, rows, orders = []) {
+  const days = [...movementsIn(rows), ...orders.map((o) => ({ account_id: o.account_id, day: o.order_date }))].filter((m) => m.account_id === account.id && m.day).map((m) => m.day)
+  return days.length ? days.sort()[0] : null
+}
+
+// ── What can't be done with an account, and why (K342) ────────────
+
+const othersOf = (account, accounts) => accounts.filter((a) => a.owner_code === account.owner_code && a.id !== account.id)
+// How another account of the same owner becomes the main one.
+const otherMainFirst = (account, accounts) =>
+  othersOf(account, accounts).some((a) => !a.archived_at && a.kind !== VOUCHER)
+    ? 'first make another account the main one'
+    : `first add another account of ${payerLabel(account.owner_code)} (not vouchers) and make it the main one`
+
+// Only an account nothing uses, and no main account that leaves others
+// behind. `used`: null while not known.
+export const canDelete = (account, accounts, used) => used === false && !(account.is_main && othersOf(account, accounts).length)
+export const canArchive = (account, balance) => !account.is_main && !account.archived_at && balance === 0
+
+// Why the owner can't change to `owner` ('' when it can).
+export function ownerProblem(account, owner, accounts, used) {
+  if (owner === account.owner_code) return ''
+  if (used === null) return NOT_READ_YET
+  if (used) return `Entries use "${account.name}", so its owner can't change any more.`
+  return account.is_main && othersOf(account, accounts).length ? `"${account.name}" is the main account: ${otherMainFirst(account, accounts)}.` : ''
+}
+
+// The reasons under an opened account: what has no button, and why.
+export function accountLimits(account, accounts, { used, balance }) {
+  if (used === null) return ['Archive and Delete show here once its entries are read.']
+  const out = []
+  const removable = canDelete(account, accounts, used)
+  if (used) out.push(account.archived_at ? "Entries use it, so it can't be deleted." : "Entries use it, so it can't be deleted, only archived.")
+  if (!account.archived_at) {
+    if (account.is_main) out.push(`To archive ${used || removable ? 'it' : 'or delete it'}, ${otherMainFirst(account, accounts)}.`)
+    else if (balance === null) out.push('To archive it, first set its opening balance.')
+    else if (balance !== 0) out.push('It can be archived once its balance is €0.00.')
+    if (account.kind === VOUCHER && !account.is_main) out.push("Vouchers can't become the main account.")
+  }
+  return out
+}
+
 // The day a new account starts on in its form: the day all accounts start,
 // for a month after it (they are added together); later, today.
 export function newAccountDay(accounts, today) {
